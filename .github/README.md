@@ -4,7 +4,7 @@
 
 ## 安装
 
-在 DSH Desktop 或 DSH Web 0.3.0-rc.2 的「插件 → 添加插件」中输入 `@dsh-awesome/dsh-multi-server`。
+在 DSH Desktop 或 DSH Web 的「插件 → 添加插件」中输入 `@dsh-awesome/dsh-multi-server`。
 
 从 0.1.0 升级时，原有连接不会迁移，请通过 SSH 重新连接。
 

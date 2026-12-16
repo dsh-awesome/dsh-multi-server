@@ -112,6 +112,10 @@ export interface Sessions {
 }
 
 export interface HostContext extends Sessions, ToolContext {
+  provide(
+    name: 'dshMultiServer',
+    value: { list(): { id: string; address: string }[]; exec: import('./manager').Manager['exec'] },
+  ): void;
   credentials: Credentials;
   profileContext: { dir: string };
   effect(register: () => () => void): void;

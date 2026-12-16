@@ -8,7 +8,7 @@ import { text } from '../locale';
 import { ServerDetail } from './ServerDetail';
 import { Servers } from './Servers';
 
-export function Settings({ embedded = false, onChange }: { embedded?: boolean; onChange: () => void }) {
+export function Settings({ onChange }: { onChange: () => void }) {
   const { data, error, refresh: reload } = useQuery<Dashboard>({ action: 'list' }, 5000);
   const [selected, select] = React.useState('');
   const server = data?.servers.find((item) => item.id === selected);
@@ -19,13 +19,13 @@ export function Settings({ embedded = false, onChange }: { embedded?: boolean; o
   }
 
   return (
-    <section className="dsh-multi-server settings" data-embedded={embedded}>
+    <section className="dsh-multi-server settings">
       <Notice error={error} />
       {!data && !error && <Loading label={text.loading} />}
       {server ? (
         <ServerDetail server={server} onBack={() => select('')} reload={refresh} />
       ) : (
-        data && <Servers data={data} titled={!embedded} refresh={refresh} onOpen={select} />
+        data && <Servers data={data} refresh={refresh} onOpen={select} />
       )}
     </section>
   );

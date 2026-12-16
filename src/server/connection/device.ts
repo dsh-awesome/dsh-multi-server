@@ -116,9 +116,9 @@ export class Device {
     return this.use((client) => call(client, endpoint, command, data));
   }
 
-  exec(command: string, signal: AbortSignal) {
+  exec(command: string, signal: AbortSignal, input?: string) {
     const stop = AbortSignal.any([signal, this.lifetime.signal, AbortSignal.timeout(600000)]);
-    return this.use((client) => execute(client, command, stop));
+    return this.use((client) => execute(client, command, stop, input));
   }
 
   close() {

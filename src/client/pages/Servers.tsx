@@ -12,12 +12,11 @@ import { text } from '../locale';
 
 interface Props {
   data: Dashboard;
-  titled: boolean;
   refresh: () => void;
   onOpen: (id: string) => void;
 }
 
-export function Servers({ data, titled, refresh, onOpen }: Props) {
+export function Servers({ data, refresh, onOpen }: Props) {
   const [adding, setAdding] = React.useState(false);
   const empty = !data.servers.length;
   const connect = (
@@ -33,12 +32,10 @@ export function Servers({ data, titled, refresh, onOpen }: Props) {
   );
   return (
     <>
-      {(titled || !empty) && (
-        <header className="row">
-          {titled ? <h2 className="grow">{text.title}</h2> : <span className="grow" />}
-          {!empty && connect}
-        </header>
-      )}
+      <header className="row">
+        <h2 className="grow">{text.title}</h2>
+        {!empty && connect}
+      </header>
       {empty ? (
         <div className="empty">
           <IconTerminalOutlineRegular size={24} />

@@ -5,7 +5,6 @@ import type { ChatEvent, Model, Selection } from '../shared';
 import type { Transport } from './lib/gateway';
 
 type SettingsSlot = 'settings.section' | 'settings.section.icon';
-type ConfigSlot = 'plugins.bundle.config' | 'plugins.row.config';
 
 interface Entry {
   type: 'event';
@@ -99,14 +98,13 @@ export interface ClientContext extends Transport {
     entries(name: 'main.conversation'): { component: ComponentType<{ renderSlot: () => ReactNode }> }[];
     entries<T = unknown, P = object>(name: string): { component: ComponentType<P>; inject: (sessionId: string) => T }[];
     inject(
-      slot: SettingsSlot | ConfigSlot | 'main' | 'dsh-multi-server.conversation' | 'sidebar.footer.action',
+      slot: SettingsSlot | 'main' | 'dsh-multi-server.conversation' | 'sidebar.footer.action',
       register: () => unknown,
     ): void;
     register<P>(
       options:
         | { name: SettingsSlot; id: string; order: number; label?: () => string }
         | { name: 'sidebar.footer.action'; id: string; order: number }
-        | { name: ConfigSlot; key: string }
         | {
             name: 'main';
             key: string;

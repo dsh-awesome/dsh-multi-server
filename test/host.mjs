@@ -61,7 +61,11 @@ export async function host(t) {
     }),
   };
 
+  const services = new Map();
   const ctx = {
+    provide(name, service) {
+      services.set(name, service);
+    },
     profileContext: { dir },
     credentials: {
       modifyRecord: async (_key, mutate) => {
@@ -114,6 +118,7 @@ export async function host(t) {
   }
 
   return {
+    services,
     socket: dir + '/.dsh-multi-server/control.sock',
     call,
     async connect(target) {
@@ -194,6 +199,14 @@ export async function setup(t, local, remote) {
         }
         commands.push(command);
         if (command === 'wait') return;
+        if (command === 'cat') {
+          channel.on('data', (chunk) => channel.write(chunk));
+          channel.on('end', () => {
+            channel.exit(0);
+            channel.end();
+          });
+          return;
+        }
         channel.write(command === 'long' ? 'x'.repeat(20000) : 'ready\n');
         channel.stderr.write('warning\n');
         channel.exit(command === 'fail' ? 1 : 0);

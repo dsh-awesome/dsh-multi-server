@@ -47,6 +47,11 @@ function run(manager: Manager, command: Command) {
 export async function apply(ctx: HostContext) {
   const manager = await createManager(ctx);
   ctx.effect(() => () => manager.close());
+  // Host plugins only. Never accept shell commands through the browser route.
+  ctx.provide('dshMultiServer', {
+    list: () => manager.list().servers.map(({ id, address }) => ({ id, address })),
+    exec: manager.exec,
+  });
   registerTools(ctx, manager);
   if (ctx.webServer) registerStreams(ctx, manager);
   function route(upload: boolean) {

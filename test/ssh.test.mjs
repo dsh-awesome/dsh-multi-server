@@ -81,3 +81,19 @@ test('cancelling a command leaves the SSH connection usable', async (t) => {
   await assert.rejects(running, { name: 'AbortError' });
   assert.equal((await tool('ssh', { server: id, command: 'ok' })).exitCode, 0);
 });
+
+test('host bridge reuses a saved connection without exposing credentials or HTTP execution', async (t) => {
+  const { local, connect, address, attempts } = await setup(t);
+  const { id } = await connect();
+  const bridge = local.services.get('dshMultiServer');
+  assert.deepEqual(bridge.list(), [{ id, address }]);
+  const count = attempts.length;
+  const data = 'test input\n'.repeat(900);
+  const result = await bridge.exec(id, 'cat', AbortSignal.timeout(3000), data);
+  assert.equal(result.stdout, data);
+  assert.equal(attempts.length, count);
+  assert.deepEqual(await local.call('exec', { id, command: 'cat' }), { error: 'invalid' });
+  await local.call('remove', { id });
+  assert.deepEqual(bridge.list(), []);
+  assert.throws(() => bridge.exec(id, 'cat', AbortSignal.timeout(3000)), /missing/);
+});

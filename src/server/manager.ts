@@ -105,9 +105,10 @@ export async function createManager(ctx: HostContext) {
     inspect: (id: string) => get(id).inspect(),
     remote: <C extends RemoteCommand>(id: string, command: C, data?: AsyncIterable<Uint8Array>) =>
       get(id).remote(command, data),
-    exec(id: string, command: string, signal: AbortSignal) {
+    exec(id: string, command: string, signal: AbortSignal, input = '') {
       check(validCommand(command));
-      return get(id).exec(command, signal);
+      check(typeof input === 'string' && Buffer.byteLength(input) <= 65536, 'limit');
+      return get(id).exec(command, signal, input);
     },
     close() {
       lifetime.abort();

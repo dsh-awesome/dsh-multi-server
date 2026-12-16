@@ -91,7 +91,7 @@ export async function dial(address: string, signal: AbortSignal, access?: Access
   }
 }
 
-export function execute(client: Client, command: string, signal: AbortSignal) {
+export function execute(client: Client, command: string, signal: AbortSignal, input = '') {
   signal.throwIfAborted();
   return new Promise<{ exitCode: number | null; signal?: string; stdout: string; stderr: string; truncated: boolean }>(
     (resolve, reject) => {
@@ -123,10 +123,11 @@ export function execute(client: Client, command: string, signal: AbortSignal) {
         let stdout = '',
           stderr = '',
           truncated = false;
+        const limit = input ? 512 * 1024 : messageLimit;
         function append(previous: string, chunk: string) {
           const value = previous + chunk;
-          if (value.length > messageLimit) truncated = true;
-          return value.slice(0, messageLimit);
+          if (value.length > limit) truncated = true;
+          return value.slice(0, limit);
         }
         stream.setEncoding('utf8').on('data', (data: string) => {
           stdout = append(stdout, data);
@@ -139,7 +140,7 @@ export function execute(client: Client, command: string, signal: AbortSignal) {
           if (typeof exitCode === 'number' || signal) resolve({ exitCode, signal, stdout, stderr, truncated });
           else reject(new ServerError('operation'));
         });
-        stream.end();
+        stream.end(input);
       });
     },
   );
