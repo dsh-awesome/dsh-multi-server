@@ -3,8 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { messageLimit } from '../shared';
 import { check, errorCode } from './errors';
-import type { Manager } from './manager';
-import { validCommand } from './ssh';
+import { validCommand, type Manager } from './manager';
 
 interface Execution {
   name: string;
@@ -82,7 +81,7 @@ export function registerTools(ctx: ToolContext, manager: Manager) {
       if (decision.kind !== 'allow') return decision;
       if (exec.name === 'multi_server_ssh') {
         const { server, command } = (exec.arguments ?? {}) as Record<string, string>;
-        const target = manager.ssh.list().find((item) => item.id === server);
+        const target = manager.list().servers.find((item) => item.id === server);
         if (!target || !validCommand(command)) return { kind: 'deny', reason: 'Invalid SSH target or command' };
         const en = `Run this command on ${target.address} via SSH?\n${command}`;
         const zh = `通过 SSH 在 ${target.address} 上执行以下命令？\n${command}`;
@@ -110,24 +109,23 @@ export function registerTools(ctx: ToolContext, manager: Manager) {
 
   register(
     'multi_server_list',
-    'List DSH workspaces and saved SSH servers. Use multi_server_ssh for SSH targets.',
+    'List SSH servers, current resource usage and available DSH workspaces. Use multi_server_ssh for shell commands.',
     {},
-    async () => {
-      const devices = await Promise.all(
-        manager.list().servers.map(async ({ id, name, status, address }) => {
-          const host = new URL(address).host;
-          if (status !== 'online') return { id, name, host, status };
+    async () =>
+      Promise.all(
+        manager.list().servers.map(async ({ id, address }) => {
+          const item = { id, type: 'ssh', address };
           try {
-            const items = await manager.remote(id, { action: 'catalog' });
-            return { id, name, host, status, workspaces: items.map(({ id, title }) => ({ id, title })) };
-          } catch {
-            return { id, name, host, status: 'offline' };
+            const details = await manager.inspect(id);
+            const server = { ...item, ...details, status: 'online' };
+            if (details.dsh !== 'ready') return server;
+            const items = await manager.remote(id, { action: 'catalog' }).catch(() => []);
+            return { ...server, workspaces: items.map(({ id, title }) => ({ id, title })) };
+          } catch (error) {
+            return { ...item, status: 'offline', error: errorCode(error) };
           }
         }),
-      );
-      const hosts = manager.ssh.list().map(({ id, address }) => ({ id, type: 'ssh', address }));
-      return [...devices, ...hosts];
-    },
+      ),
   );
 
   register(
@@ -137,7 +135,7 @@ export function registerTools(ctx: ToolContext, manager: Manager) {
       server: 'SSH server ID from multi_server_list',
       command: 'Exact remote shell command to show for approval',
     },
-    async ({ server, command }, _owner, signal) => manager.ssh.exec(server, command, signal),
+    async ({ server, command }, _owner, signal) => manager.exec(server, command, signal),
   );
 
   register(
@@ -154,7 +152,7 @@ export function registerTools(ctx: ToolContext, manager: Manager) {
       const { sessionId } = await manager.remote(server, {
         action: 'send',
         workspaceId,
-        text,
+        content: [{ type: 'text', text }],
         requestId: randomUUID(),
       });
       const task = randomUUID();
@@ -177,13 +175,18 @@ export function registerTools(ctx: ToolContext, manager: Manager) {
       const deadline = Date.now() + 8000;
       while (true) {
         signal.throwIfAborted();
-        const { status, messages } = await manager.remote(server, {
+        const { status, events } = await manager.remote(server, {
           action: 'read',
           workspaceId,
           sessionId,
         });
         if (status !== 'running' || Date.now() >= deadline) {
-          const answer = messages.filter((item) => item.role === 'assistant').at(-1)?.text;
+          const answer = events
+            .filter((event) => event.type === 'assistant/message')
+            .at(-1)
+            ?.data.message?.content?.filter((part) => part.type === 'text')
+            .map((part) => part.text)
+            .join('\n');
           return { status, answer: answer?.slice(0, messageLimit) };
         }
         await delay(1200, undefined, { signal });

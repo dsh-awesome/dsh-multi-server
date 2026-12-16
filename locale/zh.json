@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "多机管理",
-    "description": "管理远程 DSH 会话，通过 SSH 执行命令。"
+    "description": "通过 SSH 查看服务器状态、执行命令和管理 DSH 会话。"
   }
 }

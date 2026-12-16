@@ -1,28 +1,22 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { createServer } from 'node:http';
-import { setTimeout as delay } from 'node:timers/promises';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createConnection } from 'node:net';
+import { randomUUID } from 'node:crypto';
+import ssh2 from 'ssh2';
 
 import { apply } from '../dist/index.js';
 
-export async function waitFor(predicate, timeout = 5000) {
-  const end = Date.now() + timeout;
-  do {
-    if (await predicate()) return;
-    await delay(35);
-  } while (Date.now() < end);
-  assert.fail('Timed out waiting for connection state');
-}
-
 export async function host(t) {
-  const http = createServer();
-  let route, api, dispose, grant, guard;
+  const base = mkdtempSync('/tmp/dsh-');
+  const dir = base + '/profiles/web';
+  let api, dispose, grant, guard;
   const tools = new Map();
   const workspace = { id: 'workspace', title: 'Project', sessionIds: [] };
   const session = { prompts: [], running: false };
   const archivedSessionIds = [];
   const text = (value) => ({ type: 'text', text: value });
-  const record = (seq, type, data) => ({ event: { seq, type, data } });
+  const record = (seq, type, data) => ({ event: { seq, time: seq * 1000, type, data } });
 
   const controller = {
     list: async () => ({
@@ -44,31 +38,36 @@ export async function host(t) {
       session.running = false;
     },
     state: async () => ({ pendingInput: [], running: session.running, queue: [] }),
-    events: async () => ({
+    events: async ({ beforeSeq }) => ({
       records: [
-        record(4, 'assistant/message', { message: { content: [{ type: 'thinking', text: 'hidden' }, text('Done')] } }),
-        record(3, 'tool/result', { content: [text('hidden')] }),
+        record(6, 'assistant/message', {
+          message: { source: { kind: 'llm', provider: 'example', model: 'example' }, content: [text('Done')] },
+        }),
+        record(5, 'tool/result', { message: { source: { callId: 'cmd' }, content: [text('hidden')] } }),
+        record(4, 'tool/call', { callId: 'cmd', name: 'shell', arguments: 'hidden' }),
+        record(3, 'assistant/message', {
+          message: {
+            content: [
+              { type: 'reasoning', text: '<signature>hidden</signature>\nCheck the service.' },
+              { type: 'reasoning', text: '<signature>hidden' },
+              { type: 'tool-call', id: 'cmd', name: 'shell', arguments: 'hidden' },
+            ],
+          },
+        }),
         record(2, 'user/message', { source: { kind: 'runtime-context' }, content: [text('hidden')] }),
         record(1, 'user/message', { source: { kind: 'user' }, content: [text('Hello')] }),
-      ],
+      ].filter(({ event }) => beforeSeq === undefined || event.seq < beforeSeq),
       hasMore: false,
     }),
   };
 
   const ctx = {
-    profileContext: { dir: '/profile' },
+    profileContext: { dir },
     credentials: {
       modifyRecord: async (_key, mutate) => {
         grant = (await mutate(grant)) ?? grant;
+        assert.deepEqual(JSON.parse(JSON.stringify(grant)), grant);
         return grant;
-      },
-    },
-    webServer: {
-      registerUpgrade(value) {
-        route = value;
-        return () => {
-          route = undefined;
-        };
       },
     },
     connection: {
@@ -78,6 +77,10 @@ export async function host(t) {
         },
       },
     },
+    directoryPicker: { capability: () => ({ kind: 'browse' }) },
+    directoryPickerController: { list: async (path) => ({ path, entries: [], crumbs: [] }) },
+    workspaceController: { create: async ({ path }) => ({ workspace: { workspaceId: workspace.id, title: path } }) },
+    typertGateway: { invokeRpc: async (endpoint, { args }) => ({ ok: true, value: { endpoint, args } }) },
     workspaceRegistry: { list: () => [workspace], archivedSessionIds },
     sessionController: controller,
     effect(callback) {
@@ -94,18 +97,12 @@ export async function host(t) {
     },
   };
 
-  http.on('upgrade', (req, socket, head) => {
-    if (req.url !== route?.path) socket.destroy();
-    else route.handler(req, socket, head);
-  });
   t.after(() => {
     dispose?.();
-    http.close();
+    rmSync(base, { recursive: true, force: true });
   });
   await apply(ctx);
-  http.listen(0, '127.0.0.1');
-  await once(http, 'listening');
-  const address = 'http://127.0.0.1:' + http.address().port;
+  const address = 'http://127.0.0.1';
 
   function control(body, headers = { 'Content-Type': 'application/json', 'X-DSH-Multi-Server': '1' }) {
     return api.fetch(new Request(address + api.path, { method: 'POST', headers, body: JSON.stringify(body) }));
@@ -116,17 +113,15 @@ export async function host(t) {
     return response.json();
   }
 
-  async function connect(target, address = target.address) {
-    const { key } = await target.call('key');
-    const { id } = await call('connect', { key, address });
-    assert.ok(id);
-    return (command) => call('remote', { id, command });
-  }
-
   return {
-    address,
+    socket: dir + '/.dsh-multi-server/control.sock',
     call,
-    connect,
+    async connect(target) {
+      const { connect } = await setup(t, this, target);
+      const { id } = await connect();
+      assert.ok(id);
+      return (command) => call('remote', { id, command });
+    },
     session,
     workspace,
     archivedSessionIds,
@@ -139,8 +134,87 @@ export async function host(t) {
       dispose();
       await apply(ctx);
     },
-    async status() {
-      return (await call('list')).servers[0]?.status;
-    },
   };
+}
+
+const { Server, utils } = ssh2;
+
+export async function setup(t, local, remote) {
+  local ??= await host(t);
+  const password = randomUUID();
+  const key = utils.generateKeyPairSync('ed25519');
+  const userKey = utils.parseKey(key.public);
+  const hostKey = utils.generateKeyPairSync('ed25519');
+  const commands = [];
+  const attempts = [];
+  const clients = new Set();
+  const sample = { requests: 0, deny: false };
+  const server = new Server({ ident: 'OpenSSH_9.6', hostKeys: [hostKey.private] }, (client) => {
+    clients.add(client);
+    client.on('error', () => {});
+    client.on('close', () => clients.delete(client));
+    client.on('authentication', (auth) => {
+      attempts.push(auth.method);
+      if (auth.username !== 'deploy') return auth.reject();
+      if (auth.method === 'password' && auth.password === password) return auth.accept();
+      if (
+        auth.method === 'publickey' &&
+        auth.key.data.equals(userKey.getPublicSSH()) &&
+        (!auth.signature || userKey.verify(auth.blob, auth.signature))
+      )
+        return auth.accept();
+      auth.reject(['password', 'publickey']);
+    });
+    client.on('openssh.streamlocal', (accept, reject, { socketPath }) => {
+      if (sample.deny || !remote || String(socketPath) !== remote.socket) return reject();
+      const upstream = createConnection(remote.socket);
+      upstream.once('connect', () => {
+        const stream = accept();
+        stream.on('error', () => upstream.destroy());
+        stream.on('close', () => upstream.destroy());
+        stream.pipe(upstream).pipe(stream);
+      });
+      upstream.on('error', () => reject());
+    });
+    client.on('session', (accept) => {
+      accept().on('exec', (open, _deny, { command }) => {
+        const channel = open();
+        channel.on('error', () => {});
+        if (command.startsWith("sh -s <<'DSH_MONITOR'")) {
+          sample.requests++;
+          channel.write(
+            (command.includes('sleep 0.3')
+              ? 'cpu 20 0 10 70 0 0 0 0\nnet 500 50\nuptime 100\nbegin\ncpu 35 0 20 145 0 0 0 0\nnet 5500 1050\nuptime 105\n'
+              : 'begin\ncpu 65 0 30 205 0 0 0 0\nnet 9500 1650\nuptime 107\n') +
+              'memory 512 128\ndisk 100 50 50\ncores 2\n' +
+              (remote ? 'socket ' + remote.socket + '\ndsh inactive\n' : 'dsh absent\n'),
+          );
+          channel.exit(0);
+          return channel.end();
+        }
+        commands.push(command);
+        if (command === 'wait') return;
+        channel.write(command === 'long' ? 'x'.repeat(20000) : 'ready\n');
+        channel.stderr.write('warning\n');
+        channel.exit(command === 'fail' ? 1 : 0);
+        channel.end();
+      });
+    });
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    for (const client of clients) client.end();
+    server.close();
+  });
+  const address = 'deploy@127.0.0.1:' + server.address().port;
+  if (remote) remote.address = address;
+  const { fingerprint } = await local.call('sshFingerprint', { address });
+  assert.match(fingerprint, /^SHA256:/);
+  const connect = (login = { password }, pin = fingerprint) =>
+    local.call('sshConnect', { address, fingerprint: pin, login });
+  const context = { agent: { id: 'test' }, signal: new AbortController().signal };
+  const tool = async (name, args = {}, signal = context.signal) =>
+    JSON.parse(await local.tools.get('multi_server_' + name).execute(args, { ...context, signal }));
+  return { clients, sample, local, address, key, password, connect, attempts, commands, tool, context };
 }

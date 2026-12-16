@@ -1,0 +1,5 @@
+/* The remote badge stays visible when DSH hides the row actions. */
+.dsh-remote-workspace [aria-expanded] .remote-actions,
+.dsh-remote-workspace [aria-expanded]:focus-within .remote-actions > span:first-child {
+  display: inline-flex;
+}

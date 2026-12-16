@@ -1,19 +1,15 @@
 import * as React from 'react';
-import {
-  Button,
-  IconChevronLeftOutlineMedium,
-  IconPlusOutlineRegular,
-  Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives/client';
+import { Button, IconChevronLeftOutlineMedium, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client';
 
-import type { Server, Workspace } from '../../shared';
-import { SessionList, WorkspaceList } from '../components/Catalog';
+import type { Server } from '../../shared';
+import { Callout } from '../components/Callout';
 import { Confirm } from '../components/Confirm';
-import { Conversation } from '../components/Conversation';
-import { Notice } from '../components/Notice';
-import { Reconnect } from '../components/Reconnect';
-import { useAction, useQuery } from '../hooks/use-request';
-import { text, workspaceTitle } from '../locale';
+import { Loading } from '../components/Loading';
+import { Resources } from '../components/Resources';
+import { useAction } from '../hooks/use-request';
+import { useSnapshot } from '../hooks/use-snapshot';
+import { forget } from '../lib/history';
+import { text } from '../locale';
 
 interface Props {
   server: Server;
@@ -22,32 +18,14 @@ interface Props {
 }
 
 export function ServerDetail({ server, onBack, reload }: Props) {
-  const [workspaceId, setWorkspace] = React.useState('');
-  const [sessionId, setSession] = React.useState<string>();
   const [removing, setRemoving] = React.useState(false);
-  const { id, status } = server;
-  const { data, error, refresh } = useQuery<Workspace[]>(
-    status === 'online' ? { action: 'remote', id, command: { action: 'catalog' } } : null,
-    8000,
-  );
-  const { run, pending, error: actionError } = useAction();
-  const workspace = data?.find((item) => item.id === workspaceId);
-  const session = workspace?.sessions.find((item) => item.id === sessionId);
-  const workspaceName = workspace && workspaceTitle(workspace.title);
-  const inSession = sessionId !== undefined;
-  const sessionTitle = sessionId ? session?.title || text.untitled : text.newSession;
-  const title = inSession ? sessionTitle : workspaceName || server.name;
-
-  function back() {
-    if (inSession) {
-      setSession(undefined);
-      refresh();
-    } else if (workspaceId) setWorkspace('');
-    else onBack();
-  }
+  const { id, address } = server;
+  const { data, error, refresh, history } = useSnapshot(id);
+  const action = useAction();
 
   async function remove() {
-    if (!(await run({ action: 'remove', id }))) return;
+    if (!(await action.run({ action: 'remove', id }))) return;
+    forget(id);
     reload();
     onBack();
   }
@@ -56,69 +34,40 @@ export function ServerDetail({ server, onBack, reload }: Props) {
     <>
       <header className="row">
         <Tooltip label={text.back} side="top" delayMs={300} portal>
-          <Button aria-label={text.back} icon={<IconChevronLeftOutlineMedium size={18} />} onClick={back} />
+          <Button size="sm" className="back" aria-label={text.back} onClick={onBack}>
+            <IconChevronLeftOutlineMedium size={20} />
+          </Button>
         </Tooltip>
         <div className="grow">
-          <h2>{title}</h2>
-          <span className="muted">
-            {workspaceId ? server.name + ' · ' : ''}
-            {server.address}
-            {inSession && workspaceName && ' · ' + workspaceName}
-          </span>
+          <h2>{data?.name || address}</h2>
+          {data?.name && data.name !== address && <span className="muted">{address}</span>}
         </div>
-        {workspace && !inSession && (
-          <Button
-            size="sm"
-            variant="primary"
-            icon={<IconPlusOutlineRegular size={13} />}
-            onClick={() => setSession('')}
-          >
-            {text.newSession}
-          </Button>
-        )}
-        {!workspaceId && (
-          <Button size="sm" variant="outline" onClick={() => setRemoving(true)}>
-            {text.remove}
-          </Button>
-        )}
+        <Button size="sm" variant="outline" onClick={() => setRemoving(true)}>
+          {text.remove}
+        </Button>
       </header>
       {removing && (
         <Confirm
-          title={text.removeTitle}
-          description={text.removeHint}
+          title={text.sshRemove}
+          description={address + ' · ' + text.sshRemoveHint}
           confirmLabel={text.remove}
-          pending={pending}
-          error={actionError}
+          pending={action.pending}
+          error={action.error}
           onCancel={() => setRemoving(false)}
           onConfirm={remove}
         />
       )}
-      <Notice error={(removing ? undefined : actionError) || error} />
-      {status !== 'online' && <Reconnect server={server} reload={reload} />}
-      {status === 'online' && !data && !error && <span className="muted">{text.loading}</span>}
-      {data && !workspaceId && (
-        <WorkspaceList
-          items={data}
-          refresh={refresh}
-          select={(id) => {
-            setRemoving(false);
-            setWorkspace(id);
-          }}
-        />
-      )}
-      {data && workspaceId && !workspace && <span className="muted">{text.errors.missing}</span>}
-      {workspace && !inSession && <SessionList items={workspace.sessions} select={setSession} />}
-      {inSession && (
-        <Conversation
-          id={id}
-          workspaceId={workspaceId}
-          sessionId={sessionId || undefined}
-          online={status === 'online' && !!workspace}
-          onSent={(next) => {
-            setSession(next);
-            refresh();
-          }}
-        />
+      {error ? (
+        <Callout alert message={text.errors[error]} actionLabel={text.retry} onAction={refresh} />
+      ) : !data ? (
+        <Loading label={text.connecting} />
+      ) : (
+        <>
+          <Resources data={data.resources} history={history} />
+          {data.dsh !== 'ready' && (
+            <Callout message={text.dsh[data.dsh]} actionLabel={text.refresh} onAction={refresh} />
+          )}
+        </>
       )}
     </>
   );

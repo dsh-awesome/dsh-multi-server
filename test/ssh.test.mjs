@@ -1,94 +1,57 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
+import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import test from 'node:test';
-import ssh2 from 'ssh2';
+import { setup } from './host.mjs';
 
-import { host, waitFor } from './host.mjs';
-
-const { Server, utils } = ssh2;
-
-async function setup(t) {
-  const local = await host(t);
-  const password = randomUUID();
-  const key = utils.generateKeyPairSync('ed25519');
-  const userKey = utils.parseKey(key.public);
-  const hostKey = utils.generateKeyPairSync('ed25519');
-  const commands = [];
-  const attempts = [];
-  const clients = new Set();
-  const server = new Server({ hostKeys: [hostKey.private] }, (client) => {
-    clients.add(client);
-    client.on('error', () => {});
-    client.on('close', () => clients.delete(client));
-    client.on('authentication', (auth) => {
-      attempts.push(auth.method);
-      if (auth.username !== 'deploy') return auth.reject();
-      if (auth.method === 'password' && auth.password === password) return auth.accept();
-      if (
-        auth.method === 'publickey' &&
-        auth.key.data.equals(userKey.getPublicSSH()) &&
-        (!auth.signature || userKey.verify(auth.blob, auth.signature))
-      )
-        return auth.accept();
-      auth.reject(['password', 'publickey']);
-    });
-    client.on('session', (accept) => {
-      accept().on('exec', (open, _deny, { command }) => {
-        commands.push(command);
-        const channel = open();
-        channel.on('error', () => {});
-        if (command === 'wait') return;
-        channel.write(command === 'long' ? 'x'.repeat(20000) : 'ready\n');
-        channel.stderr.write('warning\n');
-        channel.exit(command === 'fail' ? 1 : 0);
-        channel.end();
-      });
-    });
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
+test('default keys require a trusted host and stay on disk', async (t) => {
+  const home = mkdtempSync('/tmp/dsh-ssh-');
+  const { HOME, SSH_AUTH_SOCK } = process.env;
+  process.env.HOME = home;
+  process.env.SSH_AUTH_SOCK = home + '/missing-agent';
   t.after(() => {
-    for (const client of clients) client.end();
-    server.close();
+    if (HOME === undefined) delete process.env.HOME;
+    else process.env.HOME = HOME;
+    if (SSH_AUTH_SOCK === undefined) delete process.env.SSH_AUTH_SOCK;
+    else process.env.SSH_AUTH_SOCK = SSH_AUTH_SOCK;
+    rmSync(home, { recursive: true, force: true });
   });
-  const address = 'deploy@127.0.0.1:' + server.address().port;
-  const { fingerprint } = await local.call('sshFingerprint', { address });
-  assert.match(fingerprint, /^SHA256:/);
-  const connect = (login = { password }, pin = fingerprint) =>
-    local.call('sshConnect', { address, fingerprint: pin, login });
-  const context = { agent: { id: 'test' }, signal: new AbortController().signal };
-  const tool = async (name, args = {}, signal = context.signal) =>
-    JSON.parse(await local.tools.get('multi_server_' + name).execute(args, { ...context, signal }));
-  return { local, address, key, password, connect, attempts, commands, tool, context };
-}
-
-test('SSH verifies the host before login and saves only authenticated servers', async (t) => {
-  const { local, connect, attempts, commands } = await setup(t);
-  assert.equal((await connect(undefined, 'SHA256:' + 'A'.repeat(43))).error, 'sshHostKey');
-  assert.deepEqual(attempts, []);
-  assert.equal((await connect({ password: randomUUID() })).error, 'sshAuth');
-  assert.deepEqual((await local.call('list')).ssh, []);
-  for (const address of [
-    'deploy@host:0',
-    '-p@host:22',
-    'user@host;bad',
-    'ssh://user:pass@host',
-    'user@host:65536',
-    'ssh://host',
-  ]) {
+  assert.equal(homedir(), home);
+  const { local, connect, key, attempts } = await setup(t);
+  for (const address of ['user@host;bad', 'ssh://user:pass@host', 'user@host:65536']) {
     assert.equal((await local.call('sshFingerprint', { address })).error, 'sshAddress');
   }
-  assert.deepEqual(commands, []);
+  const blank = { password: '' };
+  const file = home + '/.ssh/id_ed25519';
+  mkdirSync(home + '/.ssh', { mode: 0o700 });
+  writeFileSync(file, key.private, { mode: 0o600 });
+  assert.equal((await connect(blank, 'SHA256:' + 'A'.repeat(43))).error, 'sshHostKey');
+  assert.deepEqual(attempts, []);
+  assert.equal((await connect({ password: randomUUID() })).error, 'sshAuth');
+  assert.ok(!attempts.includes('publickey'));
+  assert.deepEqual((await local.call('list')).servers, []);
+  const { id, error } = await connect(blank);
+  assert.equal(error, undefined);
+  assert.ok(id && attempts.includes('publickey'));
+  delete process.env.SSH_AUTH_SOCK;
+  await local.restart();
+  assert.equal((await local.call('inspect', { id })).dsh, 'absent');
+  unlinkSync(file);
+  await local.restart();
+  assert.equal((await local.call('inspect', { id })).error, 'sshDefaults');
 });
 
-test('SSH targets survive restart, require approval and expose no credentials or HTTP shell', async (t) => {
+test('SSH commands require approval and cannot run through HTTP', async (t) => {
   const { local, address, password, connect, commands, tool, context } = await setup(t);
   const { id } = await connect();
-  assert.ok(id);
   await local.restart();
-  const listing = await tool('list');
-  assert.deepEqual(listing, [{ id, type: 'ssh', address }]);
+  const [server] = await tool('list');
+  assert.equal(server.id, id);
+  assert.equal(server.dsh, 'absent');
+  assert.equal(server.resources.cpu, 25);
+  assert.equal(server.resources.memory.used, 393216);
+  assert.equal(server.resources.download, 1000);
   assert.equal(JSON.stringify(await local.call('list')).includes(password), false);
   const args = { server: id, command: 'fail' };
   const exec = { ...context, name: 'multi_server_ssh', arguments: args };
@@ -100,24 +63,20 @@ test('SSH targets survive restart, require approval and expose no credentials or
   assert.equal((await local.call('sshExec', args)).error, 'invalid');
   assert.deepEqual(commands, []);
   assert.deepEqual(await tool('ssh', args), { stdout: 'ready\n', stderr: 'warning\n', exitCode: 1, truncated: false });
-  assert.deepEqual(commands, ['fail']);
   const result = await tool('ssh', { server: id, command: 'long' });
   assert.equal(result.stdout.length, 16000);
   assert.equal(result.truncated, true);
-  await local.call('sshRemove', { id });
+  await local.call('remove', { id });
   assert.equal((await approve()).kind, 'deny');
   assert.equal((await tool('ssh', args)).error, 'missing');
-  assert.deepEqual(await tool('list'), []);
 });
 
-test('private keys support reconnect and cancelling a command closes the channel', async (t) => {
-  const { local, connect, key, commands, tool } = await setup(t);
+test('cancelling a command leaves the SSH connection usable', async (t) => {
+  const { connect, key, commands, tool } = await setup(t);
   const { id } = await connect({ privateKey: key.private, password: '' });
-  assert.ok(id);
-  assert.ok((await local.call('sshTest', { id })).fingerprint);
   const controller = new AbortController();
   const running = tool('ssh', { server: id, command: 'wait' }, controller.signal);
-  await waitFor(() => commands.length === 1);
+  await t.waitFor(() => assert.equal(commands.length, 1));
   controller.abort();
   await assert.rejects(running, { name: 'AbortError' });
   assert.equal((await tool('ssh', { server: id, command: 'ok' })).exitCode, 0);

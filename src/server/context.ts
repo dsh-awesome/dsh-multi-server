@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
-
+import type { Attachment, ChatEvent, Model, PromptPart, Composer, Selection, RemoteReply } from '../shared';
 import type { ToolContext } from './tools';
 
 interface Grant {
@@ -27,33 +27,83 @@ interface SessionSummary {
   projections?: { values: Record<string, unknown> };
 }
 
-type Content = { type: string; text?: string }[];
-
-interface MessageEvent {
-  seq: number;
-  type: string;
-  data: {
-    source?: { kind: string };
-    content?: Content;
-    message?: { content?: Content };
-    reason?: { kind?: string } | string;
-  };
+export interface Upload {
+  sessionId: string;
+  name: string;
+  data: AsyncIterable<Uint8Array>;
+  signal: AbortSignal;
 }
 
 export interface Sessions {
+  connection: {
+    browserPeer: object;
+  };
+  workspaceController: {
+    create(request: { path: string }): Promise<{ workspace: { workspaceId: string; title: string } }>;
+  };
+  directoryPicker: { capability(): { kind: string } };
+  directoryPickerController: {
+    list(path: string | undefined, signal: AbortSignal): Promise<RemoteReply['directory']>;
+    createDirectory(path: string, name: string): Promise<string>;
+  };
+  typertGateway: {
+    invokeRpc(endpoint: string, payload: object, signal: AbortSignal, peer: object): Promise<RemoteReply['rpc']>;
+    wireStream: {
+      open(
+        endpoint: string,
+        payload: object,
+        input: AsyncIterable<unknown>,
+        peer: object,
+        signal: AbortSignal,
+      ): Promise<AsyncIterable<unknown>>;
+      failure(error: unknown): object;
+    };
+  };
+  fileUploads: {
+    uploadStream(input: Upload): Promise<RemoteReply['upload']>;
+    uploadImageStream(input: Upload & { mediaType: string }): Promise<RemoteReply['upload']>;
+  };
+  permissionPresets: {
+    catalog(): Composer['permissions'];
+    setPreset(input: { sessionId: string; preset: string }): unknown;
+  };
+  modelController: { catalog(): Promise<Composer['models']> };
+  commands: {
+    list(agent: object): Composer['commands'];
+    execute(
+      agent: object,
+      line: string,
+      attachments: PromptPart[],
+      signal: AbortSignal,
+    ): Promise<{ result: RemoteReply['command'] } | undefined>;
+  };
   workspaceRegistry: { list(): WorkspaceEntry[]; archivedSessionIds: readonly string[] };
   sessionController: {
+    attachment(input: { sessionId: string; attachment: Attachment }): Promise<RemoteReply['image']>;
+    resolveAgent(id: string): Promise<{ agent?: object }>;
+    projections(input: { sessionId: string }, signal: AbortSignal): Promise<Selection | null>;
+    selectModel(input: Model & { sessionId: string }): Promise<unknown>;
     list(input: object, signal: AbortSignal): Promise<{ items: SessionSummary[] }>;
     create(input: { workspaceId: string; sessionId: string }): Promise<{ sessionId: string }>;
     prompt(
-      input: { sessionId: string; requestId: string; mode: 'queue'; content: [{ type: 'text'; text: string }] },
+      input: {
+        sessionId: string;
+        requestId: string;
+        mode: 'queue' | 'steer';
+        content: PromptPart[];
+      },
       signal: AbortSignal,
     ): Promise<unknown>;
     cancel(input: { sessionId: string }): unknown;
     events(
-      input: { address: { kind: 'session'; sessionId: string }; maxMessages: number },
+      input: {
+        address: { kind: 'session'; sessionId: string };
+        maxMessages: number;
+        beforeSeq?: number;
+        turnWindow: { minMessages: number; minTurns: number };
+      },
       signal: AbortSignal,
-    ): Promise<{ records: { event: MessageEvent }[]; hasMore: boolean }>;
+    ): Promise<{ records: { event: ChatEvent }[]; hasMore: boolean }>;
     state(
       input: { sessionId: string },
       signal: AbortSignal,
@@ -68,16 +118,21 @@ export interface HostContext extends Sessions, ToolContext {
   webServer: {
     registerUpgrade(route: {
       path: string;
-      auth: 'anonymous';
-      handler(request: IncomingMessage, socket: Duplex, head: Buffer): void;
+      auth: 'required';
+      handler(
+        request: IncomingMessage,
+        socket: Duplex,
+        head: Buffer,
+        peer: { principal: { kind: string }; signal: AbortSignal },
+      ): void;
     }): () => void;
   };
-  connection: {
+  connection: Sessions['connection'] & {
     fetch: {
       register(route: {
         path: string;
         methods: string[];
-        requestBody: 'buffered';
+        requestBody: 'buffered' | 'streaming';
         fetch(request: Request): Promise<Response>;
       }): void;
     };

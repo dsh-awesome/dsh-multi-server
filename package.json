@@ -1,8 +1,8 @@
 {
-  "name": "dsh-multi-server",
-  "version": "0.1.0",
+  "name": "@dsh-awesome/dsh-multi-server",
+  "version": "0.2.0",
   "icon": "./icon.png",
-  "description": "Manage remote DSH sessions and run commands over SSH.",
+  "description": "Monitor servers, run commands and manage DSH sessions over SSH.",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",

@@ -1,89 +1,75 @@
+import { chmodSync, lstatSync, mkdirSync, unlinkSync } from 'node:fs';
+import { createConnection, createServer, type Socket } from 'node:net';
 import { hostname } from 'node:os';
-import { WebSocketServer, type WebSocket } from 'ws';
+import { dirname, join } from 'node:path';
 
-import { socketPath, type RemoteCommand } from '../../shared';
-import type { HostContext } from '../context';
-import type { Settings } from '../config/settings';
+import type { BridgeCall, RemoteCommand } from '../../shared';
 import { check, errorCode } from '../errors';
-import { frame, handshakeTimeout, heartbeat, maxRequest, nonce, proof, send, verify } from './protocol';
+import { maxPayload, maxRequest, readFrame, socketName } from './protocol';
 
-export function listen(
-  host: HostContext['webServer'],
-  settings: () => Settings,
-  execute: (command: RemoteCommand) => Promise<unknown>,
+async function stale(path: string) {
+  return new Promise<boolean>((resolve) => {
+    const socket = createConnection(path);
+    socket.setTimeout(1000, () => socket.destroy());
+    socket.on('connect', () => socket.destroy());
+    socket.on('error', (error: NodeJS.ErrnoException) => resolve(error.code === 'ECONNREFUSED'));
+    socket.on('close', () => resolve(false));
+  });
+}
+
+// The SSH server opens this socket as the authenticated OS user. Never listen on TCP.
+export async function listen(
+  directory: string,
+  id: string,
+  stream: (command: BridgeCall, socket: Socket) => Promise<void>,
+  execute: (command: RemoteCommand, stream: Socket) => Promise<unknown>,
 ) {
-  const server = new WebSocketServer({ noServer: true, maxPayload: maxRequest, perMessageDeflate: false });
-  // Only this upgrade uses the plugin challenge. Management remains on DSH's owner routes.
-  const unregister = host.registerUpgrade({
-    path: socketPath,
-    auth: 'anonymous',
-    handler(request, socket, head) {
-      if (!settings().key || request.headers.origin !== undefined || server.clients.size >= 64) {
-        socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+  if (!process.getuid) return;
+  const path = join(directory, socketName);
+  if (Buffer.byteLength(path) > (process.platform === 'linux' ? 107 : 103)) return;
+  const folder = dirname(path);
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const owner = lstatSync(folder);
+  if (!owner.isDirectory() || owner.uid !== process.getuid() || owner.mode & 0o077) return;
+  const existing = lstatSync(path, { throwIfNoEntry: false });
+  if (existing) {
+    if (!existing.isSocket() || existing.uid !== owner.uid || !(await stale(path))) return;
+    unlinkSync(path);
+  }
+
+  const sockets = new Set<Socket>();
+  const server = createServer(async (socket) => {
+    sockets.add(socket);
+    socket.once('close', () => sockets.delete(socket));
+    socket.setTimeout(22000, () => socket.destroy());
+    try {
+      const request = await readFrame(socket, maxRequest);
+      if (request.action === 'hello') {
+        socket.end(JSON.stringify({ version: 1, id, name: hostname() }) + '\n');
         return;
       }
-      server.handleUpgrade(request, socket, head, accept);
-    },
+      check(request.target === id, 'missing');
+      if (request.action === 'stream') {
+        await stream(request.command as BridgeCall, socket);
+        return;
+      }
+      const command = request.command as RemoteCommand;
+      const value = await execute(command, socket);
+      const response = JSON.stringify({ value });
+      check(Buffer.byteLength(response) <= maxPayload(command.action), 'limit');
+      socket.end(response + '\n');
+    } catch (error) {
+      if (!socket.destroyed) socket.end(JSON.stringify({ error: errorCode(error) }) + '\n');
+    }
   });
-
-  function accept(socket: WebSocket) {
-    const challenge = nonce();
-    const timer = setTimeout(() => socket.terminate(), handshakeTimeout);
-    socket.once('close', () => clearTimeout(timer));
-    socket.on('error', () => socket.terminate());
-    socket.once('message', (data) => {
-      try {
-        const { reply, signature } = frame(data);
-        const { key, id } = settings();
-        check(key && typeof reply === 'string' && /^[a-f0-9]{64}$/.test(reply));
-        verify(signature, proof(key, 'client', challenge, reply, id));
-        clearTimeout(timer);
-        send(socket, { signature: proof(key, 'server', challenge, reply, id), name: hostname() });
-        heartbeat(socket);
-        serve(socket);
-      } catch {
-        socket.close(4001, 'Unauthorized');
-      }
-    });
-    send(socket, { version: 1, id: settings().id, challenge });
-  }
-
-  function serve(socket: WebSocket) {
-    let active = 0;
-    socket.on('message', async (data) => {
-      let id;
-      try {
-        const input = frame(data);
-        id = input.id;
-        check(Number.isSafeInteger(id));
-        check(active < 8, 'busy');
-        active++;
-        try {
-          const value = await execute(input.command);
-          send(socket, { id, value });
-        } finally {
-          active--;
-        }
-      } catch (error) {
-        try {
-          send(socket, { id, error: errorCode(error) });
-        } catch {
-          socket.terminate();
-        }
-      }
-    });
-  }
-
-  function revoke() {
-    for (const client of server.clients) client.terminate();
-  }
-
-  return {
-    revoke,
-    close() {
-      unregister();
-      revoke();
-      server.close();
-    },
+  server.maxConnections = 32;
+  await new Promise<void>((resolve, reject) => {
+    server.on('error', reject);
+    server.listen(path, resolve);
+  });
+  chmodSync(path, 0o600);
+  return () => {
+    server.close();
+    for (const socket of sockets) socket.destroy();
   };
 }

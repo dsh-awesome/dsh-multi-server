@@ -1,6 +1,12 @@
-import { messageLimit, type Conversation, type RemoteCommand, type Session, type Workspace } from '../shared';
+import type { Socket } from 'node:net';
+import type { RemoteCommand, Session, Workspace } from '../shared';
+import { allowedParts, composer, selection } from './composer';
 import type { Sessions, WorkspaceEntry } from './context';
-import { check, ServerError } from './errors';
+import { check } from './errors';
+import { invoke } from './connection/gateway';
+import { readSession } from './history';
+
+const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 
 function validId(id: unknown) {
   return typeof id === 'string' && id.length > 0 && id.length <= 256;
@@ -23,47 +29,6 @@ async function catalog({ workspaceRegistry, sessionController }: Sessions, signa
   }));
 }
 
-async function readSession(
-  controller: Sessions['sessionController'],
-  sessionId: string,
-  signal: AbortSignal,
-): Promise<Conversation> {
-  const [state, page] = await Promise.all([
-    controller.state({ sessionId }, signal),
-    controller.events({ address: { kind: 'session', sessionId }, maxMessages: 40 }, signal),
-  ]);
-  const events = page.records.map((record) => record.event).sort((a, b) => b.seq - a.seq);
-  const messages: Conversation['messages'] = [];
-  let remaining = 120000;
-  let hasMore = page.hasMore;
-  // Exclude tool calls, system prompts, reasoning and injected context.
-  for (const { type, data } of events) {
-    const user = type === 'user/message' && data.source?.kind === 'user';
-    if (!user && type !== 'assistant/message') continue;
-    const content = user ? data.content : data.message?.content;
-    const text = content
-      ?.filter((part) => part.type === 'text')
-      .map((part) => part.text)
-      .join('\n');
-    if (!text) continue;
-    if (remaining <= 0) {
-      hasMore = true;
-      break;
-    }
-    if (text.length > remaining) hasMore = true;
-    messages.unshift({ role: user ? 'user' : 'assistant', text: text.slice(-remaining) });
-    remaining -= text.length;
-  }
-  const reason = events.find((event) => event.type === 'turn/end')?.data.reason;
-  const kind = typeof reason === 'string' ? reason : reason?.kind;
-  let status: Conversation['status'] = 'idle';
-  if (state.pendingInput.length) status = 'attention';
-  else if (state.running || state.queue?.length) status = 'running';
-  else if (kind === 'error' || kind === 'blocked') status = 'failed';
-  else if (kind === 'aborted') status = 'cancelled';
-  return { status, messages, hasMore };
-}
-
 export function createSessionHandler(host: Sessions) {
   const { workspaceRegistry, sessionController } = host;
   const sending = new Set<string>();
@@ -77,43 +42,73 @@ export function createSessionHandler(host: Sessions) {
     return session.sessionId;
   }
 
-  return async (command: RemoteCommand) => {
+  return async (command: RemoteCommand, socket: Socket) => {
     const signal = AbortSignal.timeout(18000);
     check(command && typeof command === 'object');
     if (command.action === 'catalog') return catalog(host, signal);
+    if (command.action === 'directory') {
+      check(command.path === undefined || typeof command.path === 'string');
+      if (host.directoryPicker.capability().kind !== 'browse') return null;
+      return host.directoryPickerController.list(command.path, signal);
+    }
+    if (command.action === 'mkdir') {
+      check(typeof command.path === 'string' && typeof command.name === 'string');
+      return host.directoryPickerController.createDirectory(command.path, command.name);
+    }
+    if (command.action === 'workspace') {
+      check(typeof command.path === 'string' && command.path.length > 0);
+      const { workspace } = await host.workspaceController.create({ path: command.path });
+      return { id: workspace.workspaceId, title: workspace.title };
+    }
     check(validId(command.workspaceId));
     const workspace = workspaceRegistry.list().find((item) => item.id === command.workspaceId);
     check(workspace, 'missing');
-    const id = command.sessionId;
-    if (id !== undefined) {
+    let id = command.sessionId;
+    if (command.action === 'open' && command.create === true) {
+      check(typeof id === 'string' && uuid.test(id));
+      id = await sessionForRequest(workspace, id);
+    } else if (id !== undefined) {
       check(
         validId(id) && workspace.sessionIds.includes(id) && !workspaceRegistry.archivedSessionIds.includes(id),
         'missing',
       );
     }
     if (command.action === 'send') {
-      const { text, requestId } = command;
-      check(typeof text === 'string' && text.trim() && text.length <= messageLimit);
-      check(typeof requestId === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(requestId));
+      const { requestId, mode = 'queue' } = command;
+      check(mode === 'queue' || mode === 'steer');
+      const content = allowedParts(command.content);
+      check(content.some((p) => p.type === 'file' || p.text?.trim()));
+      check(typeof requestId === 'string' && uuid.test(requestId));
       check(!sending.has(requestId), 'busy');
       sending.add(requestId);
       try {
         const sessionId = id ?? (await sessionForRequest(workspace, requestId));
-        await sessionController.prompt(
-          { sessionId, requestId, mode: 'queue', content: [{ type: 'text', text: text.trim() }] },
-          signal,
-        );
+        await sessionController.prompt({ sessionId, requestId, mode, content }, signal);
         return { sessionId };
       } finally {
         sending.delete(requestId);
       }
     }
     check(id, 'missing');
-    if (command.action === 'read') return readSession(sessionController, id, signal);
+    if (command.action === 'rpc') return invoke(host, command, signal);
+    if (command.action === 'image' || command.action === 'read') {
+      const history = await readSession(sessionController, id, signal, command.beforeSeq);
+      if (command.action === 'read') {
+        if (command.controls) history.selection = await selection(host, id, signal);
+        return history;
+      }
+      const { events } = history;
+      const attachment = events
+        .flatMap((e) => e.data.content ?? [])
+        .find((p) => p.type === 'image' && p.attachment?.attachmentId === command.attachmentId)?.attachment;
+      check(attachment, 'missing');
+      return sessionController.attachment({ sessionId: id, attachment });
+    }
     if (command.action === 'cancel') {
       await sessionController.cancel({ sessionId: id });
       return { sessionId: id };
     }
-    throw new ServerError('invalid');
+    check(['model', 'permission', 'open', 'upload', 'command'].includes(command.action));
+    return composer(host, command, id, signal, socket);
   };
 }

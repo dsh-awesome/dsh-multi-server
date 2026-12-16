@@ -2,7 +2,8 @@ import { copyFile, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 
 const { name } = JSON.parse(await readFile('package.json', 'utf8'));
-const css = await readFile('src/client/styles/layout.css', 'utf8');
+const styles = ['layout', 'sidebar', 'conversation'];
+const css = (await Promise.all(styles.map((file) => readFile(`src/client/styles/${file}.css`, 'utf8')))).join('\n');
 
 await build({
   entryPoints: ['src/server/index.ts'],
@@ -16,7 +17,6 @@ await build({
   banner: {
     js: "import { createRequire } from 'node:module';const require = createRequire(import.meta.url);const __dirname = import.meta.dirname;",
   },
-  define: { 'process.env.WS_NO_BUFFER_UTIL': 'true' },
 });
 
 for (const dependency of ['ws', 'ssh2', 'asn1', 'safer-buffer', 'bcrypt-pbkdf', 'tweetnacl']) {
@@ -30,7 +30,7 @@ await build({
   format: 'cjs',
   platform: 'browser',
   target: 'es2022',
-  external: ['react', '@deepseek-ai/dsh-client-ui-primitives/client'],
+  external: ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives/client'],
   banner: {
     js: `window.__ModuleLoader__.load({
       id: ${JSON.stringify(name)},

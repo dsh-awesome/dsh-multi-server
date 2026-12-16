@@ -28,7 +28,7 @@ export function useAction() {
   return { run, pending, error };
 }
 
-export function useQuery<T>(command: Query | null, interval: number) {
+export function useQuery<T>(command: Query | null, interval: number, retry = interval) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<ErrorCode>();
   const [version, setVersion] = useState(0);
@@ -42,25 +42,38 @@ export function useQuery<T>(command: Query | null, interval: number) {
 
   useEffect(() => {
     if (!body) return;
-    const current = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
+    let current: AbortController | undefined;
     const load = async () => {
+      if (document.hidden) return;
+      const requestController = new AbortController();
+      current = requestController;
+      const started = Date.now();
+      let delay = interval;
       try {
-        const value = await request<T>(body, current.signal);
-        if (!current.signal.aborted) {
+        const value = await request<T>(body, requestController.signal);
+        if (!requestController.signal.aborted) {
           setData(value);
           setError(undefined);
         }
       } catch (e) {
-        if (!current.signal.aborted) setError(errorCode(e));
+        delay = retry;
+        if (!requestController.signal.aborted) setError(errorCode(e));
       }
-      if (!current.signal.aborted) timer = setTimeout(load, interval);
+      if (!requestController.signal.aborted) timer = setTimeout(load, Math.max(1000, delay - (Date.now() - started)));
     };
+    function update() {
+      clearTimeout(timer);
+      current?.abort();
+      void load();
+    }
+    document.addEventListener('visibilitychange', update);
     void load();
     return () => {
-      current.abort();
+      document.removeEventListener('visibilitychange', update);
+      current?.abort();
       clearTimeout(timer);
     };
-  }, [body, interval, version]);
+  }, [body, interval, retry, version]);
   return { data, error, refresh };
 }

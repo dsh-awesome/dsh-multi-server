@@ -12,11 +12,13 @@ export function newRequestId() {
   ).join('');
 }
 
-export async function request<T>(body: string, signal: AbortSignal): Promise<T> {
-  const timeout = AbortSignal.timeout(25000);
-  const response = await fetch(new URL(apiPath.slice(1), document.baseURI), {
+export async function request<T>(body: string | File, signal: AbortSignal, upload?: URLSearchParams): Promise<T> {
+  const timeout = AbortSignal.timeout(upload ? 125000 : 25000);
+  const url = new URL(apiPath.slice(1) + (upload ? '/upload' : ''), document.baseURI);
+  if (upload) url.search = upload.toString();
+  const response = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-DSH-Multi-Server': '1' },
+    headers: { 'Content-Type': upload ? 'application/octet-stream' : 'application/json', 'X-DSH-Multi-Server': '1' },
     body,
     cache: 'no-store',
     redirect: 'error',

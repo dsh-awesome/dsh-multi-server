@@ -117,12 +117,11 @@ export function SshForm({ onConnect, onCancel }: Props) {
                 <Input
                   id={inputId}
                   className="key-input"
-                  // This step mounts after the dialog opened, so the dialog's own initial focus cannot reach it.
                   autoFocus={!isMobileDevice()}
                   type="password"
                   autoComplete="off"
                   disabled={pending}
-                  placeholder={key ? text.sshOptional : text.sshAgent}
+                  placeholder={key ? text.sshOptional : text.sshDefaults}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
@@ -145,7 +144,6 @@ export function SshForm({ onConnect, onCancel }: Props) {
                 }}
               />
             </div>
-            <p className="muted">{text.sshSaved}</p>
           </>
         )}
         <Notice error={!secure ? 'sshSecure' : invalidKey ? 'sshKey' : error} />

@@ -1,4 +1,5 @@
 import { apiPath, name, type Command } from '../shared';
+import { registerStreams } from './connection/streams';
 import { maxRequest } from './connection/protocol';
 import type { HostContext } from './context';
 import { check, errorCode, ServerError } from './errors';
@@ -9,38 +10,35 @@ export { name };
 export const inject = [
   'connection',
   'webServer',
+  'typertGateway',
+  'directoryPicker',
+  'directoryPickerController',
+  'workspaceController',
   'credentials',
   'profileContext',
   'workspaceRegistry',
   'sessionController',
   'tools',
+  'permissionPresets',
+  'commands',
+  'modelController',
+  'fileUploads',
 ];
 
 function run(manager: Manager, command: Command) {
   switch (command?.action) {
     case 'list':
       return manager.list();
-    case 'connect':
-      return manager.connect(command.address, command.key);
+    case 'inspect':
+      return manager.inspect(command.id);
     case 'remove':
       return manager.remove(command.id);
-    case 'retry':
-      return manager.retry(command.id);
     case 'remote':
       return manager.remote(command.id, command.command);
     case 'sshFingerprint':
-      return manager.ssh.fingerprint(command.address);
+      return manager.fingerprint(command.address);
     case 'sshConnect':
-      return manager.ssh.connect(command.address, command.fingerprint, command.login);
-    case 'sshTest':
-      return manager.ssh.test(command.id);
-    case 'sshRemove':
-      return manager.ssh.remove(command.id);
-    case 'key':
-      return manager.key();
-    case 'rotate':
-    case 'disable':
-      return manager.changeKey(command.action === 'rotate');
+      return manager.connect(command.address, command.fingerprint, command.login);
     default:
       throw new ServerError('invalid');
   }
@@ -50,29 +48,58 @@ export async function apply(ctx: HostContext) {
   const manager = await createManager(ctx);
   ctx.effect(() => () => manager.close());
   registerTools(ctx, manager);
-  ctx.connection.fetch.register({
-    path: apiPath,
-    methods: ['POST'],
-    requestBody: 'buffered',
-    async fetch(request) {
-      const headers = { 'Cache-Control': 'no-store' };
-      if (
-        request.method !== 'POST' ||
-        request.headers.get('x-dsh-multi-server') !== '1' ||
-        request.headers.get('content-type')?.split(';')[0] !== 'application/json'
-      ) {
-        return new Response(null, { status: 415 });
-      }
-      try {
-        const body = await request.text();
-        check(Buffer.byteLength(body) <= maxRequest, 'limit');
-        const command = JSON.parse(body) as Command;
-        const value = await run(manager, command);
-        return Response.json(value, { headers });
-      } catch (error) {
-        const code = error instanceof SyntaxError ? 'invalid' : errorCode(error);
-        return Response.json({ error: code }, { status: 400, headers });
-      }
-    },
-  });
+  if (ctx.webServer) registerStreams(ctx, manager);
+  function route(upload: boolean) {
+    const type = upload ? 'application/octet-stream' : 'application/json';
+    ctx.connection.fetch.register({
+      path: upload ? apiPath + '/upload' : apiPath,
+      methods: ['POST'],
+      requestBody: upload ? 'streaming' : 'buffered',
+      async fetch(request) {
+        const headers = { 'Cache-Control': 'no-store' };
+        if (
+          request.method !== 'POST' ||
+          request.headers.get('x-dsh-multi-server') !== '1' ||
+          request.headers.get('content-type')?.split(';')[0] !== type
+        ) {
+          return new Response(null, { status: 415 });
+        }
+        try {
+          if (upload) {
+            check(request.body);
+            const params = new URL(request.url).searchParams;
+            const get = (key: string) => params.get(key) ?? '';
+            const size = Number(get('size'));
+            check(
+              Number.isSafeInteger(size) &&
+                size >= 0 &&
+                (!request.headers.has('content-length') || Number(request.headers.get('content-length')) === size),
+            );
+            const value = await manager.remote(
+              get('id'),
+              {
+                action: 'upload',
+                workspaceId: get('workspaceId'),
+                sessionId: get('sessionId'),
+                name: get('name'),
+                mediaType: get('mediaType') || undefined,
+                size,
+              },
+              request.body,
+            );
+            return Response.json(value, { headers });
+          }
+          const body = await request.text();
+          check(Buffer.byteLength(body) <= maxRequest, 'limit');
+          const value = await run(manager, JSON.parse(body) as Command);
+          return Response.json(value, { headers });
+        } catch (error) {
+          const code = error instanceof SyntaxError ? 'invalid' : errorCode(error);
+          return Response.json({ error: code }, { status: 400, headers });
+        }
+      },
+    });
+  }
+  route(true);
+  route(false);
 }

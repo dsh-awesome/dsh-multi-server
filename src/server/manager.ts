@@ -1,131 +1,119 @@
-import { hostname } from 'node:os';
+import { randomUUID } from 'node:crypto';
 
-import type { Dashboard, RemoteCommand } from '../shared';
-import { isKey, newKey, openSettings, serverAddress } from './config/settings';
+import type { BridgeCall, Dashboard, RemoteCommand, SshLogin } from '../shared';
+import { openSettings } from './config/settings';
+import { checkLogin, isFingerprint, sshAddress } from './config/ssh';
+import { Device } from './connection/device';
+import { serveStream } from './connection/gateway';
 import { listen } from './connection/listener';
-import { Peer } from './connection/peer';
+import { dial } from './connection/ssh';
 import type { HostContext } from './context';
 import { check } from './errors';
 import { createSessionHandler } from './sessions';
-import { createSshManager } from './ssh';
+
+export function validCommand(command: unknown): command is string {
+  return (
+    typeof command === 'string' &&
+    !!command.trim() &&
+    command.length <= 4096 &&
+    !/[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(command)
+  );
+}
 
 export async function createManager(ctx: HostContext) {
-  const settings = await openSettings(ctx.credentials, ctx.profileContext.dir);
-  const listener = listen(ctx.webServer, () => settings.current, createSessionHandler(ctx));
-  const peers = new Map<string, Peer>();
-  const connecting = new Set<Peer>();
-  let closed = false;
-  for (const server of settings.current.servers) {
-    const peer = new Peer(server.address, server.key, settings.current.id, server.id);
-    peers.set(server.id, peer);
-    peer.start();
-  }
-
-  function list(): Dashboard {
-    return {
-      servers: settings.current.servers.map(({ id, name, address }) => ({
-        id,
-        name,
-        address,
-        status: peers.get(id)?.status ?? 'offline',
-      })),
-      ssh: ssh.list(),
-      enabled: !!settings.current.key,
-      hostname: hostname(),
-    };
-  }
+  const directory = ctx.profileContext.dir;
+  const settings = await openSettings(ctx.credentials, directory);
+  const localId = settings.current.id;
+  const stop = await listen(
+    directory,
+    localId,
+    (command, socket) => serveStream(ctx, command, socket),
+    createSessionHandler(ctx),
+  );
+  const lifetime = new AbortController();
+  const devices = new Map(settings.current.servers.map((server) => [server.id, new Device(server, localId)]));
+  const connecting = new Set<Device>();
 
   function get(id: string) {
-    const peer = peers.get(id);
-    check(peer, 'missing');
-    return peer;
+    const device = devices.get(id);
+    check(device, 'missing');
+    return device;
   }
 
-  let writes = Promise.resolve();
-  function serialize<T>(work: () => Promise<T>) {
-    const done = writes.then(() => {
-      check(!closed, 'offline');
-      return work();
-    });
-    writes = done.then(
-      () => {},
-      () => {},
-    );
-    return done;
-  }
-
-  async function connect(input: string, secret: string) {
-    const address = serverAddress(input);
-    check(typeof secret === 'string', 'key');
-    const key = secret.trim();
-    check(isKey(key), 'key');
-    const peer = new Peer(address, key, settings.current.id);
-    connecting.add(peer);
-    try {
-      const server = await peer.connect();
-      return await serialize(async () => {
-        check(peer.status === 'online', 'offline');
-        const saved = { ...server, address, key };
-        const replaced = settings.current.servers.filter((item) => item.id === saved.id || item.address === address);
-        await settings.save((data) => ({
-          ...data,
-          servers: [...data.servers.filter((item) => item.id !== saved.id && item.address !== address), saved],
-        }));
-        check(!closed, 'offline');
-        for (const item of replaced) {
-          peers.get(item.id)?.close();
-          peers.delete(item.id);
-        }
-        peers.set(server.id, peer);
-        return server;
-      });
-    } catch (error) {
-      peer.close();
-      throw error;
-    } finally {
-      connecting.delete(peer);
+  function verify(address: string, fingerprint: string) {
+    const target = address.split('@')[1];
+    for (const server of settings.current.servers) {
+      if (server.address.split('@')[1] === target) check(server.fingerprint === fingerprint, 'sshHostKey');
     }
   }
 
-  const ssh = createSshManager(settings, serialize);
+  function remove(id: string) {
+    devices.get(id)?.close();
+    devices.delete(id);
+  }
 
   return {
-    list,
-    connect,
-    remove(id: string) {
-      return serialize(async () => {
-        const peer = get(id);
-        await settings.save((data) => ({ ...data, servers: data.servers.filter((server) => server.id !== id) }));
-        peers.delete(id);
-        peer.close();
-        return list();
-      });
+    list(): Dashboard {
+      return {
+        servers: settings.current.servers.map(({ id, address, fingerprint }) => ({ id, address, fingerprint })),
+      };
     },
-    async retry(id: string) {
-      await get(id).connect();
-      return list();
+    async fingerprint(input: string) {
+      const { address } = sshAddress(input);
+      const fingerprint = await dial(address, lifetime.signal);
+      check(typeof fingerprint === 'string', 'sshHostKey');
+      verify(address, fingerprint);
+      return { fingerprint };
     },
-    async remote<C extends RemoteCommand>(id: string, command: C) {
-      return get(id).call(command);
+    async connect(input: string, fingerprint: string, login: SshLogin) {
+      const { address } = sshAddress(input);
+      check(isFingerprint(fingerprint), 'sshHostKey');
+      verify(address, fingerprint);
+      checkLogin(login);
+      const id = 'ssh-' + randomUUID();
+      const { password, privateKey } = login;
+      const server = { id, address, fingerprint, login: privateKey ? { password, privateKey } : { password } };
+      const device = new Device(server, localId);
+      connecting.add(device);
+      try {
+        await device.verify();
+        let replaced: string | undefined;
+        await settings.save((servers) => {
+          check(!lifetime.signal.aborted, 'offline');
+          verify(address, fingerprint);
+          replaced = servers.find((item) => item.address === address)?.id;
+          return [...servers.filter((item) => item.address !== address), server];
+        });
+        check(!lifetime.signal.aborted, 'offline');
+        if (replaced) remove(replaced);
+        devices.set(id, device);
+        return { id };
+      } catch (error) {
+        device.close();
+        throw error;
+      } finally {
+        connecting.delete(device);
+      }
     },
-    ssh,
-    key() {
-      check(settings.current.key, 'key');
-      return { key: settings.current.key };
+    async remove(id: string) {
+      get(id);
+      await settings.save((servers) => servers.filter((item) => item.id !== id));
+      remove(id);
+      return { id };
     },
-    changeKey(enabled: boolean) {
-      return serialize(async () => {
-        await settings.save((data) => ({ ...data, key: enabled ? newKey() : null }));
-        listener.revoke();
-        return list();
-      });
+    stream: (id: string, command: BridgeCall, socket: import('ws').WebSocket) => get(id).stream(command, socket),
+    inspect: (id: string) => get(id).inspect(),
+    remote: <C extends RemoteCommand>(id: string, command: C, data?: AsyncIterable<Uint8Array>) =>
+      get(id).remote(command, data),
+    exec(id: string, command: string, signal: AbortSignal) {
+      check(validCommand(command));
+      return get(id).exec(command, signal);
     },
     close() {
-      closed = true;
-      listener.close();
-      ssh.close();
-      for (const peer of [...peers.values(), ...connecting]) peer.close();
-      peers.clear();
+      lifetime.abort();
+      stop?.();
+      for (const device of [...devices.values(), ...connecting]) device.close();
+      devices.clear();
     },
   };
 }

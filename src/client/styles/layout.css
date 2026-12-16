@@ -1,18 +1,20 @@
 .dsh-multi-server {
+  --tone: var(--dsw-alias-state-business-primary);
   min-width: 0;
   color: var(--dsw-alias-label-primary);
   font: var(--dsw-font-xs-13);
 }
 
-.dsh-multi-server.connect,
-.dsh-multi-server .conversation,
-.dsh-multi-server .access {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+.dsh-multi-server [data-tone='warning'] {
+  --tone: var(--dsw-alias-state-warn-primary);
+}
+
+.dsh-multi-server [data-tone='danger'] {
+  --tone: var(--dsw-alias-state-error-primary);
 }
 
 .dsh-multi-server.settings {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   min-height: 100%;
@@ -26,37 +28,29 @@
   padding-block: 0;
 }
 
-.dsh-multi-server [role='tablist'] {
-  align-self: flex-start;
-  flex: none;
-  max-width: 100%;
-}
-
-/* Keep the intrinsic width of the longest tab when selection changes. */
-.dsh-multi-server.settings [role='tablist'] [role='tab'] {
-  height: auto;
-  min-height: 30px;
-  font-weight: 500;
-  white-space: normal;
-}
-
-.dsh-multi-server .empty:not([hidden]) {
+.dsh-multi-server .empty {
   flex: 1;
   display: grid;
   place-content: center;
   justify-items: center;
   gap: 8px;
   text-align: center;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--dsw-alias-label-tertiary);
   font: var(--dsw-font-s-14);
 }
 
 .dsh-multi-server .empty > svg {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-caption);
 }
 
 .dsh-multi-server .empty > button {
   margin-top: 4px;
+}
+
+.dsh-multi-server .loading {
+  display: grid;
+  place-items: center;
+  min-height: 72px;
 }
 
 .dsh-multi-server h2,
@@ -83,6 +77,18 @@
   gap: 8px;
 }
 
+/* A two-line title keeps the back control and the actions level with its first line. */
+.dsh-multi-server header.row {
+  align-items: flex-start;
+}
+
+/* The Plugins page's back control. */
+.dsh-multi-server .back {
+  width: 28px;
+  padding: 0;
+  color: var(--dsw-alias-label-secondary);
+}
+
 .dsh-multi-server .grow {
   flex: 1;
   min-width: 0;
@@ -94,10 +100,67 @@
   overflow-wrap: anywhere;
 }
 
+.dsh-multi-server .note {
+  min-width: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xxs-12);
+}
+
+.dsh-multi-server p.note {
+  font: var(--dsw-font-xs-13);
+}
+
 .dsh-multi-server .notice {
   color: var(--dsw-alias-state-error-primary);
   font: var(--dsw-font-xxs-12);
   overflow-wrap: anywhere;
+}
+
+.dsh-multi-server .state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+  white-space: nowrap;
+}
+
+/* The geometry of the Plugins page's failure notice; without `data-alert` it is a plain hint. */
+.dsh-multi-server .callout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 8px;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-lg);
+}
+
+.dsh-multi-server .callout[data-alert='true'] {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 18%, transparent);
+  background: var(--dsw-alias-interactive-bg-hover-danger);
+}
+
+/* The 16px glyph is centred on the first row, whose 28px height the button sets. */
+.dsh-multi-server .callout > svg {
+  flex: none;
+  margin-block: 6px;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dsh-multi-server .callout p {
+  flex: 1 1 240px;
+  min-width: 0;
+  padding-block: 4px;
+  overflow-wrap: anywhere;
+}
+
+.dsh-multi-server .callout button {
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
 }
 
 /* The host's destructive confirm: a primary button filled with the error colour. */
@@ -107,6 +170,8 @@
 }
 
 .dsh-multi-server.connect {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 
@@ -144,11 +209,18 @@
   transform: translateY(-50%);
 }
 
+/*
+ * Host list rows have no border, only a hover fill on a large radius. The fill reaches 8px past
+ * the content on both sides, so the row's content stays in line with the headings and cards.
+ */
 .dsh-multi-server .item {
-  width: 100%;
+  box-sizing: border-box;
+  width: calc(100% + 16px);
   height: auto;
-  min-height: 52px;
-  padding: 12px 10px;
+  min-height: 48px;
+  margin-inline: -8px;
+  padding: 12px 8px;
+  border-radius: var(--dsw-radius-lg);
   gap: 12px;
   text-align: left;
   white-space: normal;
@@ -165,25 +237,299 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-.dsh-multi-server .ssh {
+.dsh-multi-server .servers {
   display: grid;
   gap: 4px;
-  padding-block: 8px;
-  overflow-wrap: anywhere;
 }
 
-.dsh-multi-server [role='log'] {
+.dsh-multi-server .item.server {
   display: grid;
-  align-content: start;
-  gap: 20px;
-  max-height: clamp(140px, 100dvh - 380px, 340px);
-  overflow: auto;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding-block: 14px;
+  font: var(--dsw-font-s-14);
 }
 
-.dsh-multi-server article p {
-  margin-top: 5px;
-  white-space: pre-wrap;
+/* A grid item ignores the bleed width above; stretching it across both negative margins does the same. */
+.dsh-multi-server .servers .item {
+  width: auto;
+}
+
+.dsh-multi-server .server .row {
+  flex-wrap: nowrap;
+}
+
+.dsh-multi-server .server .address {
+  display: block;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dsh-multi-server .readings {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px 18px;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+}
+
+@container (max-width: 470px) {
+  .dsh-multi-server .readings {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.dsh-multi-server .figure {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 3px 6px;
+  min-width: 0;
+}
+
+.dsh-multi-server .figure .value {
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dsh-multi-server .bar {
+  grid-column: 1 / -1;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  corner-shape: round;
+  background: color-mix(in srgb, var(--tone) 18%, transparent);
+}
+
+.dsh-multi-server .bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--tone);
+  transition: width var(--ds-transition-duration-slow, 0.3s);
+}
+
+.dsh-multi-server .resources,
+.dsh-multi-server .cards {
+  display: grid;
+  gap: 12px;
+}
+
+.dsh-multi-server .cards {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@container (max-width: 470px) {
+  .dsh-multi-server .cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/*
+ * Bordered cards are the status panel's layout, not the host's. Cards in a row share its height;
+ * each pins its last block to the bottom so the charts line up.
+ */
+.dsh-multi-server .card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-lg);
+}
+
+.dsh-multi-server .card > :last-child {
+  margin-top: auto;
+}
+
+.dsh-multi-server .card > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+}
+
+.dsh-multi-server .card > header .note {
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-multi-server .card .value {
+  overflow: hidden;
+  font: var(--dsw-font-xl-24);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The headline figure sits close under the title, in the network card too. */
+.dsh-multi-server .card > .value,
+.dsh-multi-server .card > .flows {
+  margin-top: -8px;
+}
+
+.dsh-multi-server details.card {
+  display: block;
+}
+
+.dsh-multi-server summary {
+  border-radius: var(--dsw-radius-xs);
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  font: var(--dsw-font-s-strong-14);
+}
+
+/* The host leaves the ring colour unset by default, so it needs the same fallback the host uses. */
+.dsh-multi-server summary:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+.dsh-multi-server details[open] > summary {
+  margin-bottom: 12px;
+}
+
+.dsh-multi-server .facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 24px;
+  margin: 0;
+}
+
+.dsh-multi-server .facts dt {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dsh-multi-server .facts dd {
+  margin: 0;
   overflow-wrap: anywhere;
-  font: var(--dsw-font-s-14);
-  line-height: 1.65;
+}
+
+.dsh-multi-server .usage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 12px;
+}
+
+.dsh-multi-server .capacity {
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-multi-server .meter {
+  grid-column: 1 / -1;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  corner-shape: round;
+  background: color-mix(in srgb, var(--tone) 18%, transparent);
+}
+
+.dsh-multi-server .meter span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--tone);
+  transition: width var(--ds-transition-duration-slow, 0.3s);
+}
+
+/* Two rows as tall together as the disk card's figure and bar, so the pair of cards ends level. */
+.dsh-multi-server .flows {
+  display: grid;
+  /* Wide enough for most rates, so the charts keep their width as the digits change. */
+  grid-template-columns: minmax(136px, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.dsh-multi-server .trend {
+  position: relative;
+  min-width: 0;
+}
+
+.dsh-multi-server .trend svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.dsh-multi-server .trend .line {
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.dsh-multi-server .trend .area {
+  fill: var(--tone);
+  opacity: 0.12;
+}
+
+.dsh-multi-server .trend .crosshair,
+.dsh-multi-server .trend .marker,
+.dsh-multi-server .trend .readout {
+  position: absolute;
+  pointer-events: none;
+}
+
+.dsh-multi-server .trend .crosshair {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  margin-left: -0.5px;
+  background: var(--dsw-alias-border-l4);
+}
+
+.dsh-multi-server .trend .marker {
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--tone);
+  box-shadow: 0 0 0 2px var(--dsw-alias-bg-base);
+}
+
+.dsh-multi-server .trend .readout {
+  top: 0;
+  z-index: 1;
+  display: flex;
+  gap: 6px;
+  margin: 0 10px;
+  padding: 3px 7px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-tooltip-bg);
+  color: var(--dsw-alias-tooltip-label);
+  font: var(--dsw-font-xs-13);
+  white-space: nowrap;
+}
+
+.dsh-multi-server .trend .readout[data-side='left'] {
+  transform: translateX(calc(-100% - 20px));
+}
+
+.dsh-multi-server .trend .readout strong {
+  font-weight: 500;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dsh-multi-server .bar span,
+  .dsh-multi-server .meter span {
+    transition: none;
+  }
 }
