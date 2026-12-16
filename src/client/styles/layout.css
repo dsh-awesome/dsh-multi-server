@@ -1,0 +1,189 @@
+.dsh-multi-server {
+  min-width: 0;
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-13);
+}
+
+.dsh-multi-server.connect,
+.dsh-multi-server .conversation,
+.dsh-multi-server .access {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.dsh-multi-server.settings {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  box-sizing: border-box;
+  padding-block: 8px;
+  gap: 24px;
+}
+
+.dsh-multi-server.settings[data-embedded='true'] {
+  min-height: 0;
+  padding-block: 0;
+}
+
+.dsh-multi-server [role='tablist'] {
+  align-self: flex-start;
+  flex: none;
+  max-width: 100%;
+}
+
+/* Keep the intrinsic width of the longest tab when selection changes. */
+.dsh-multi-server.settings [role='tablist'] [role='tab'] {
+  height: auto;
+  min-height: 30px;
+  font-weight: 500;
+  white-space: normal;
+}
+
+.dsh-multi-server .empty:not([hidden]) {
+  flex: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-s-14);
+}
+
+.dsh-multi-server .empty > svg {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.dsh-multi-server .empty > button {
+  margin-top: 4px;
+}
+
+.dsh-multi-server h2,
+.dsh-multi-server h3,
+.dsh-multi-server p {
+  margin: 0;
+}
+
+.dsh-multi-server h2 {
+  font-size: 18px;
+  line-height: 28px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.dsh-multi-server h3 {
+  font: var(--dsw-font-s-strong-14);
+}
+
+.dsh-multi-server .row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dsh-multi-server .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.dsh-multi-server .muted {
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+  overflow-wrap: anywhere;
+}
+
+.dsh-multi-server .notice {
+  color: var(--dsw-alias-state-error-primary);
+  font: var(--dsw-font-xxs-12);
+  overflow-wrap: anywhere;
+}
+
+/* The host's destructive confirm: a primary button filled with the error colour. */
+.dsh-multi-server-danger {
+  --dsw-alias-button-primary-fill: var(--dsw-alias-state-error-primary);
+  --dsw-alias-button-primary-hover: var(--dsw-alias-state-error-primary);
+}
+
+.dsh-multi-server.connect {
+  gap: 16px;
+}
+
+.dsh-multi-server.connect label,
+.dsh-multi-server .credential {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  font-weight: 500;
+}
+
+.dsh-multi-server .credential .muted {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: end;
+}
+
+.dsh-multi-server .key-field {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.dsh-multi-server .key-input {
+  padding-inline-end: 42px;
+}
+
+.dsh-multi-server .key-field button {
+  position: absolute;
+  inset-inline-end: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.dsh-multi-server .item {
+  width: 100%;
+  height: auto;
+  min-height: 52px;
+  padding: 12px 10px;
+  gap: 12px;
+  text-align: left;
+  white-space: normal;
+}
+
+.dsh-multi-server .item .grow {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.dsh-multi-server .item svg {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dsh-multi-server .ssh {
+  display: grid;
+  gap: 4px;
+  padding-block: 8px;
+  overflow-wrap: anywhere;
+}
+
+.dsh-multi-server [role='log'] {
+  display: grid;
+  align-content: start;
+  gap: 20px;
+  max-height: clamp(140px, 100dvh - 380px, 340px);
+  overflow: auto;
+}
+
+.dsh-multi-server article p {
+  margin-top: 5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--dsw-font-s-14);
+  line-height: 1.65;
+}

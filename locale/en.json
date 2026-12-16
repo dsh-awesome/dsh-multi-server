@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Multi Server",
+    "description": "Manage remote DSH sessions and run commands over SSH."
+  }
+}

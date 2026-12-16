@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "多机管理",
+    "description": "管理远程 DSH 会话，通过 SSH 执行命令。"
+  }
+}
