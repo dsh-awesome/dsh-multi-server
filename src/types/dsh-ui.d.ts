@@ -1,8 +1,3 @@
-declare module 'react-dom' {
-  import type { ReactNode, ReactPortal } from 'react';
-  export function createPortal(children: ReactNode, container: Element): ReactPortal;
-}
-
 declare module '@deepseek-ai/dsh-client-ui-primitives/client' {
   import type {
     ComponentType,
@@ -26,12 +21,31 @@ declare module '@deepseek-ai/dsh-client-ui-primitives/client' {
     anchorRef: RefObject<HTMLElement | null>;
     portal: boolean;
     align: 'end';
-    items: { id: string; label: string; icon: ReactNode }[];
+    items: { id: string; label: string; icon?: ReactNode }[];
+    selectedId?: string;
     onSelect(id: string): void;
     onClose(): void;
   }>;
+  interface ToggleProps {
+    label: string;
+    checked: boolean;
+    disabled?: boolean;
+    onChange(checked: boolean): void;
+  }
+  export const Switch: ComponentType<ToggleProps>;
+  export const Checkbox: ComponentType<ToggleProps>;
+  export function SegmentedControl<Value extends string>(props: {
+    id: string;
+    label: string;
+    options: readonly { value: Value; label: string }[];
+    value: Value;
+    disabled?: boolean;
+    onChange(value: Value): void;
+  }): ReactElement;
   export const Modal: ComponentType<{
     open: boolean;
+    className?: string;
+    contentClassName?: string;
     title: string;
     closeLabel: string;
     onClose: () => void;
@@ -46,11 +60,12 @@ declare module '@deepseek-ai/dsh-client-ui-primitives/client' {
     align?: 'end';
     delayMs?: number;
     portal?: boolean;
+    onlyWhenClipped?: boolean;
     children: ReactElement;
   }>;
   export const Input: ComponentType<ComponentPropsWithRef<'input'>>;
   export const StateDot: ComponentType<{ state: 'done' | 'error' | 'ongoing' | 'idle' | 'warning'; size?: number }>;
-  export const Tag: ComponentType<{ tone: 'neutral' | 'warning' | 'danger'; children: ReactNode }>;
+  export const Tag: ComponentType<{ tone: 'neutral' | 'warning' | 'danger'; className?: string; children: ReactNode }>;
   type Icon = ComponentType<{ size?: number; className?: string }>;
   export const MarqueeText: ComponentType<ComponentPropsWithRef<'span'>>;
   export function useHoverMarquee(text: RefObject<HTMLElement | null>): {
@@ -58,12 +73,20 @@ declare module '@deepseek-ai/dsh-client-ui-primitives/client' {
     onPointerLeave: () => void;
   };
   export const IconGlobeOutlineRegular: Icon;
+  export const PluginArtworkDefault: Icon;
   export const IconFolderCloseRegular: Icon;
   export const IconFolderOpenRegular: Icon;
   export const IconTriangleRightFillRegular: Icon;
   export const IconNewChatOutlineRegular: Icon;
-  export const IconHubOutlineMedium: Icon;
+  export const IconHubOutlineRegular: Icon;
   export const IconChevronLeftOutlineMedium: Icon;
+  export const IconChevronDownOutlineRegular: Icon;
+  export const IconRefreshOutlineRegular: Icon;
+  export const IconDownloadOutlineRegular: Icon;
+  export const IconCheckCircleOutlineRegular: Icon;
+  export const IconPauseOutlineRegular: Icon;
+  export const IconShieldOutlineRegular: Icon;
+  export const IconTrashOutlineRegular: Icon;
   export const IconTerminalOutlineRegular: Icon;
   export const IconCloseOutlineRegular: Icon;
   export const IconPlusOutlineRegular: Icon;

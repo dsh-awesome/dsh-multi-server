@@ -2,6 +2,13 @@ import { text } from '../locale';
 
 const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
 
+// Shown in place of a missing reading, as the host does. Labels for assistive technology use words instead.
+export const placeholder = '—';
+
+export function shortAddress(address: string) {
+  return address.replace(/:22$/, '');
+}
+
 export function bytes(value: number, compact = false) {
   let amount = Math.max(0, value);
   let unit = 0;
@@ -16,26 +23,16 @@ export function bytes(value: number, compact = false) {
 }
 
 export function rate(value: number | undefined, compact = false) {
-  return value === undefined ? '–' : bytes(value, compact) + '/s';
-}
-
-// Log scale from 1 KB/s to roughly 100 MB/s.
-export function activity(value: number | undefined) {
-  if (!value || value <= 1024) return 0;
-  return Math.min(100, Math.log10(value / 1024) * 20);
+  return value === undefined ? placeholder : bytes(value, compact) + '/s';
 }
 
 export function percent(value: number) {
   return Math.round(value) + '%';
 }
 
-export function share(part: number, whole: number) {
-  return whole > 0 ? Math.min(100, Math.max(0, (part / whole) * 100)) : 0;
-}
-
 export function duration(seconds: number) {
   const minutes = Math.floor(seconds / 60);
-  return text.duration(Math.floor(minutes / 1440), Math.floor(minutes / 60) % 24, minutes % 60);
+  return text.system.duration(Math.floor(minutes / 1440), Math.floor(minutes / 60) % 24, minutes % 60);
 }
 
 export type Tone = 'normal' | 'warning' | 'danger';

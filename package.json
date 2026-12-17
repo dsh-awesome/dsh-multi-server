@@ -1,8 +1,8 @@
 {
   "name": "@dsh-awesome/dsh-multi-server",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "icon": "./icon.png",
-  "description": "Monitor servers, run commands and manage DSH sessions over SSH.",
+  "description": "Monitor servers, run commands, install DSH and manage remote plugins and sessions over SSH.",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",
@@ -36,7 +36,9 @@
     "client": {
       "platform": "web",
       "inject": [
-        "@deepseek-ai/dsh-client-ui-settings-general",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
         "@deepseek-ai/dsh-client-ui-primitives"
       ]
     }

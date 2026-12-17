@@ -21,8 +21,12 @@ async function pair(t) {
 test('the control API and session socket are private', async (t) => {
   const local = await host(t);
   const denied = await local.control({ action: 'list' }, { 'Content-Type': 'application/json' });
-  assert.equal(denied.status, 415);
-  assert.equal((await local.control({ action: 'list' })).headers.get('cache-control'), 'no-store');
+  assert.equal(denied.status, 403);
+  const plain = { 'Content-Type': 'text/plain', 'X-DSH-Multi-Server': '1' };
+  assert.equal((await local.control({ action: 'list' }, plain)).status, 415);
+  const response = await local.control({ action: 'list' });
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await response.json(), { servers: [] });
   assert.equal(statSync(local.socket).mode & 0o777, 0o600);
 });
 
@@ -46,6 +50,18 @@ test('SSH shares one login, reconnects after transport loss and stops on removal
   await local.call('remove', { id });
   await t.waitFor(() => assert.equal(clients.size, 0));
   assert.equal((await catalog()).error, 'missing');
+});
+
+test('an unusable saved server does not hide the others', async (t) => {
+  const { local, connect, address, fingerprint } = await setup(t);
+  const { id } = await connect();
+  assert.deepEqual((await local.call('list')).servers, [{ id, address, fingerprint }]);
+  local.record.payload.servers.push({ id: 'broken', address: 'broken', fingerprint: '', login: {} });
+  await local.restart();
+  assert.deepEqual(
+    (await local.call('list')).servers.map((server) => server.id),
+    [id],
+  );
 });
 
 test('SSH monitoring works without socket forwarding', async (t) => {
@@ -83,6 +99,9 @@ test('only active workspace sessions expose chat messages', async (t) => {
   assert.equal(events[2].data.name, 'shell');
   assert.equal(events.at(-1).data.message.content[0].text, 'Done');
   assert.ok(!JSON.stringify(events).includes('hidden'));
+  remote.session.malformed = true;
+  assert.deepEqual((await call(read)).events, events);
+  remote.session.malformed = false;
   remote.session.running = true;
   assert.equal((await call(read)).status, 'running');
   await call({ ...read, action: 'cancel' });
@@ -144,9 +163,10 @@ test('dispatch requires approval and only the issuing session can read results',
   const exec = { ...context, name: 'multi_server_dispatch', arguments: args };
   const approval = await local.guard(exec, async () => ({ kind: 'allow' }));
   assert.equal(approval.kind, 'ask');
-  assert.ok(approval.displayReason.zh.includes(remote.address));
+  assert.ok(approval.displayReason.zh.includes(remote.address) && approval.displayReason.en.includes(remote.address));
   assert.equal((await local.guard(exec, async () => ({ kind: 'deny' }))).kind, 'deny');
   const result = await execute('dispatch', args);
+  assert.equal(remote.session.prompts.length, 1);
   const input = { task: result.task };
   assert.equal((await execute('result', input, { ...context, agent: { id: 'other' } })).error, 'missing');
   assert.equal((await execute('result', input)).answer, 'Done');

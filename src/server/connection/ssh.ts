@@ -46,7 +46,8 @@ function authentication(username: string, { password, privateKey }: SshLogin): C
   return { authHandler: () => methods.next().value };
 }
 
-export async function dial(address: string, signal: AbortSignal, access?: Access) {
+// Without saved access the connection stops at host verification and yields the server's fingerprint.
+async function connect(address: string, signal: AbortSignal, access?: Access) {
   signal.throwIfAborted();
   const { host, port, username } = sshAddress(address);
   const auth = access && authentication(username, access.login);
@@ -89,6 +90,14 @@ export async function dial(address: string, signal: AbortSignal, access?: Access
   } finally {
     if (!access) client.destroy();
   }
+}
+
+export function hostKey(address: string, signal: AbortSignal) {
+  return connect(address, signal) as Promise<string>;
+}
+
+export function dial(address: string, signal: AbortSignal, access: Access) {
+  return connect(address, signal, access) as Promise<Client>;
 }
 
 export function execute(client: Client, command: string, signal: AbortSignal, input = '') {

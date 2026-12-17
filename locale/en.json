@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Multi Server",
-    "description": "Monitor servers, run commands and manage DSH sessions over SSH."
+    "description": "Monitor servers, run commands, install DSH and manage remote plugins and sessions over SSH."
   }
 }

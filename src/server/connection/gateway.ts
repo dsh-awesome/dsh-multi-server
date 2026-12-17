@@ -27,7 +27,7 @@ export function streamCommand({ workspaceId, sessionId, endpoint, args }: Bridge
   return { workspaceId, sessionId, endpoint, args };
 }
 
-// Rebuild the DSH lookup argument from the verified workspace, never from the forwarded payload.
+// Rebuild the DSH lookup argument from the verified workspace: the forwarded payload could name another session.
 function payload({ endpoint, sessionId, args }: BridgeCall) {
   check(args && typeof args === 'object' && !Array.isArray(args));
   const key = endpoint.startsWith('workspaceFiles/')

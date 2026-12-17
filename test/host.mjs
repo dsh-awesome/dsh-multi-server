@@ -40,6 +40,7 @@ export async function host(t) {
     state: async () => ({ pendingInput: [], running: session.running, queue: [] }),
     events: async ({ beforeSeq }) => ({
       records: [
+        ...(session.malformed ? [{ event: { seq: 7, time: NaN, type: 'turn/start', data: { turn: 2 } } }] : []),
         record(6, 'assistant/message', {
           message: { source: { kind: 'llm', provider: 'example', model: 'example' }, content: [text('Done')] },
         }),
@@ -63,6 +64,7 @@ export async function host(t) {
 
   const services = new Map();
   const ctx = {
+    get: (name) => services.get(name),
     provide(name, service) {
       services.set(name, service);
     },
@@ -118,6 +120,9 @@ export async function host(t) {
   }
 
   return {
+    get record() {
+      return grant;
+    },
     services,
     socket: dir + '/.dsh-multi-server/control.sock',
     call,
@@ -135,8 +140,12 @@ export async function host(t) {
     },
     tools,
     control,
+    close() {
+      dispose?.();
+      dispose = undefined;
+    },
     async restart() {
-      dispose();
+      this.close();
       await apply(ctx);
     },
   };
@@ -144,12 +153,20 @@ export async function host(t) {
 
 const { Server, utils } = ssh2;
 
+// ssh2 occasionally generates an ed25519 key it cannot parse back.
+function keyPair() {
+  for (;;) {
+    const pair = utils.generateKeyPairSync('ed25519');
+    if (!(utils.parseKey(pair.private) instanceof Error)) return pair;
+  }
+}
+
 export async function setup(t, local, remote) {
   local ??= await host(t);
   const password = randomUUID();
-  const key = utils.generateKeyPairSync('ed25519');
+  const key = keyPair();
   const userKey = utils.parseKey(key.public);
-  const hostKey = utils.generateKeyPairSync('ed25519');
+  const hostKey = keyPair();
   const commands = [];
   const attempts = [];
   const clients = new Set();
@@ -182,22 +199,33 @@ export async function setup(t, local, remote) {
       upstream.on('error', () => reject());
     });
     client.on('session', (accept) => {
-      accept().on('exec', (open, _deny, { command }) => {
+      accept().on('exec', (open, deny, { command }) => {
+        const monitoring = command.startsWith("sh -s <<'DSH_MONITOR'");
+        if (monitoring) {
+          sample.monitor = command;
+          sample.requests++;
+          if (sample.offline) return deny();
+        }
         const channel = open();
         channel.on('error', () => {});
-        if (command.startsWith("sh -s <<'DSH_MONITOR'")) {
-          sample.requests++;
+        if (monitoring) {
           channel.write(
             (command.includes('sleep 0.3')
               ? 'cpu 20 0 10 70 0 0 0 0\nnet 500 50\nuptime 100\nbegin\ncpu 35 0 20 145 0 0 0 0\nnet 5500 1050\nuptime 105\n'
               : 'begin\ncpu 65 0 30 205 0 0 0 0\nnet 9500 1650\nuptime 107\n') +
               'memory 512 128\ndisk 100 50 50\ncores 2\n' +
-              (remote ? 'socket ' + remote.socket + '\ndsh inactive\n' : 'dsh absent\n'),
+              (sample.output ?? (remote ? 'socket ' + remote.socket + '\ndsh inactive\n' : 'dsh absent\n')),
           );
           channel.exit(0);
           return channel.end();
         }
         commands.push(command);
+        if (command.includes('python3 -I -B -') && sample.install) {
+          let input = '';
+          channel.setEncoding('utf8').on('data', (chunk) => (input += chunk));
+          channel.on('end', () => sample.install(input, channel));
+          return;
+        }
         if (command === 'wait') return;
         if (command === 'cat') {
           channel.on('data', (chunk) => channel.write(chunk));
@@ -229,5 +257,5 @@ export async function setup(t, local, remote) {
   const context = { agent: { id: 'test' }, signal: new AbortController().signal };
   const tool = async (name, args = {}, signal = context.signal) =>
     JSON.parse(await local.tools.get('multi_server_' + name).execute(args, { ...context, signal }));
-  return { clients, sample, local, address, key, password, connect, attempts, commands, tool, context };
+  return { clients, sample, local, address, fingerprint, key, password, connect, attempts, commands, tool, context };
 }

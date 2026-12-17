@@ -1,7 +1,7 @@
 import * as React from 'react';
 
+import { historyWindow, sampleInterval, type Sample } from '../../shared';
 import { percent, rate, type Tone } from '../lib/format';
-import { interval, range, type Sample } from '../lib/history';
 import { text } from '../locale';
 
 interface Props {
@@ -16,13 +16,13 @@ interface Point {
   value: number;
 }
 
-// Break the line across a hidden page, a lost connection and other gaps.
-const gap = interval * 3;
+// Leave gaps in the chart when the server was unreachable.
+const gap = sampleInterval * 3;
 
 export function Trend({ history, metric, tone = 'normal', height }: Props) {
   const [hovered, setHovered] = React.useState<number>();
   const end = history.at(-1)?.time ?? 0;
-  const start = end - range;
+  const start = end - historyWindow;
   const known: Point[] = [];
   const usage = metric === 'cpu' || metric === 'memory';
   const format = usage ? percent : rate;
@@ -33,7 +33,7 @@ export function Trend({ history, metric, tone = 'normal', height }: Props) {
     known.push({ time: sample.time, value });
     top = Math.max(top, value);
   }
-  const column = (time: number) => ((time - start) / range) * 100;
+  const column = (time: number) => ((time - start) / historyWindow) * 100;
   const row = (value: number) => height - 1 - (value / top) * (height - 2);
 
   const runs: Point[][] = [];
@@ -50,7 +50,7 @@ export function Trend({ history, metric, tone = 'normal', height }: Props) {
 
   function handleMove(event: React.PointerEvent<HTMLDivElement>) {
     const box = event.currentTarget.getBoundingClientRect();
-    const time = start + ((event.clientX - box.left) / box.width) * range;
+    const time = start + ((event.clientX - box.left) / box.width) * historyWindow;
     let nearest: Point | undefined;
     for (const sample of known) {
       if (!nearest || Math.abs(sample.time - time) < Math.abs(nearest.time - time)) nearest = sample;
@@ -67,7 +67,11 @@ export function Trend({ history, metric, tone = 'normal', height }: Props) {
       className="trend"
       data-tone={tone}
       role="img"
-      aria-label={text.trend(text[metric], text.span(range), last ? format(last.value) : '–')}
+      aria-label={text.resources.trend(
+        text.resources[metric],
+        historyWindow,
+        last ? format(last.value) : text.resources.unavailable,
+      )}
       style={{ height }}
       onPointerMove={handleMove}
       onPointerLeave={() => setHovered(undefined)}
@@ -82,7 +86,7 @@ export function Trend({ history, metric, tone = 'normal', height }: Props) {
           <span className="marker" style={{ left: x + '%', top: row(active.value) }} />
           <span className="readout" data-side={x < 50 ? 'right' : 'left'} style={{ left: x + '%' }}>
             <strong>{format(active.value)}</strong>
-            {text.ago(Math.round((end - active.time) / 1000))}
+            {text.resources.ago(Math.round((end - active.time) / 1000))}
           </span>
         </>
       )}

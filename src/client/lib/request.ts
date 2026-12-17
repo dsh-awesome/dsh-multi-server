@@ -1,4 +1,4 @@
-import { apiPath, isErrorCode, type ErrorCode } from '../../shared';
+import { apiPath, deadlines, isErrorCode, uploadPath, type ErrorCode } from '../../shared';
 
 // HTTP-only DSH Web pages may not expose crypto.randomUUID.
 export function newRequestId() {
@@ -13,8 +13,8 @@ export function newRequestId() {
 }
 
 export async function request<T>(body: string | File, signal: AbortSignal, upload?: URLSearchParams): Promise<T> {
-  const timeout = AbortSignal.timeout(upload ? 125000 : 25000);
-  const url = new URL(apiPath.slice(1) + (upload ? '/upload' : ''), document.baseURI);
+  const timeout = AbortSignal.timeout(upload ? deadlines.uploadRequest : deadlines.request);
+  const url = new URL((upload ? uploadPath : apiPath).slice(1), document.baseURI);
   if (upload) url.search = upload.toString();
   const response = await fetch(url, {
     method: 'POST',
@@ -25,7 +25,8 @@ export async function request<T>(body: string | File, signal: AbortSignal, uploa
     signal: AbortSignal.any([signal, timeout]),
   });
   const result = await response.json();
-  if (!response.ok || result?.error) throw result?.error;
+  // A successful reply can itself carry an error, such as a forwarded RPC result. Only HTTP failures throw.
+  if (!response.ok) throw result?.error;
   return result;
 }
 

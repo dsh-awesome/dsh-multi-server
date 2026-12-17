@@ -1,7 +1,31 @@
+import { engines, version as release } from '../package.json';
+
+export { release };
 export const name = 'dsh-multi-server';
+// A child slot of `main`. Other code renders into it by this name, so it is part of the plugin's contract.
+export const conversationSlot = `${name}.conversation` as const;
+// The sidebar entry and the `main` key of the server management page. The plain `name` key holds the remote session.
+export const serversPanel = `${name}.servers`;
 export const apiPath = '/api/dsh-multi-server';
 export const streamPath = apiPath + '/stream';
+export const uploadPath = apiPath + '/upload';
 export const messageLimit = 16000;
+export const sampleInterval = 2000;
+export const historyWindow = 5 * 60_000;
+
+// Each layer waits longer than the one it calls, so the inner error reaches the user instead of a bare timeout:
+// remote handler < local SSH call < remote socket idle < browser request. Plugin changes and uploads follow the
+// same order with longer budgets.
+export const deadlines = {
+  remoteWork: 18_000,
+  remoteCall: 20_000,
+  remoteSocket: 22_000,
+  request: 25_000,
+  upload: 120_000,
+  uploadRequest: 125_000,
+  pluginChange: 590_000,
+  pluginSocket: 600_000,
+};
 
 export interface Server {
   id: string;
@@ -23,10 +47,146 @@ export interface Resources {
   load?: string;
 }
 
+export interface Sample {
+  time: number;
+  cpu?: number;
+  memory?: number;
+  download?: number;
+  upload?: number;
+}
+
+export function share(part: number, whole: number) {
+  return whole > 0 ? Math.min(100, Math.max(0, (part / whole) * 100)) : 0;
+}
+
 export interface Snapshot {
   dsh: DshStatus;
   resources: Resources;
+  history?: Sample[];
   name?: string;
+  deployment?: 'oneclick' | 'cli' | 'desktop';
+  plugins?: boolean;
+  // The Multi Server version the remote reports.
+  release?: string;
+  job?: Job;
+}
+
+export type Setup = 'installDsh' | 'installBridge' | 'updateBridge' | 'startDsh';
+export const dshVersions = engines.dsh.split(' || ').reverse();
+
+export interface InstallOptions {
+  user: 'root' | 'dsh-web';
+  domain: string;
+  https: boolean;
+  version: string;
+}
+export interface DshConfig extends InstallOptions {
+  revision: string;
+}
+export type SetupIntent =
+  | { kind: 'installDsh'; options: InstallOptions }
+  | { kind: 'configureDsh'; revision: string; options: Omit<InstallOptions, 'version'> & { version?: string } }
+  | { kind: 'installBridge' | 'updateBridge' | 'startDsh' };
+
+export function canConfigure({ deployment, dsh }: Snapshot) {
+  return deployment === 'oneclick' && ['ready', 'inactive', 'missing', 'denied'].includes(dsh);
+}
+
+export function validRevision(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+}
+
+export function validDomain(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > 253) return false;
+  const labels = value.split('.');
+  return (
+    labels.length > 1 &&
+    !/^\d+$/.test(labels.at(-1)!) &&
+    labels.every((s) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(s))
+  );
+}
+
+export function validSettings(options: Omit<InstallOptions, 'version'>) {
+  return (
+    !!options &&
+    (options.user === 'root' || options.user === 'dsh-web') &&
+    typeof options.https === 'boolean' &&
+    (options.domain === '' ? !options.https : validDomain(options.domain))
+  );
+}
+
+export type PluginChange = {
+  kind: 'install' | 'enable' | 'disable' | 'remove' | 'update';
+  name: string;
+  version?: string;
+};
+export type Maintenance = SetupIntent | PluginChange;
+export type Application = 'applied' | 'restart-required' | 'overridden';
+export interface Job {
+  kind: Maintenance['kind'];
+  state: 'running' | 'failed' | 'access-required' | Application;
+  error?: ErrorCode;
+  started: number;
+}
+
+export interface Plugin {
+  name: string;
+  version?: string;
+  icon?: string;
+  enabled: boolean;
+  locked: boolean;
+  removable: boolean;
+  updatable: boolean;
+  broken: boolean;
+}
+
+// Jobs that change DSH itself. The DSH panel shows their progress in place of its status line.
+export function changesDsh({ kind }: Job) {
+  return ['installDsh', 'configureDsh', 'installBridge', 'updateBridge', 'startDsh'].includes(kind);
+}
+
+export function needsBridge({ dsh, plugins }: Snapshot) {
+  return dsh === 'missing' || (dsh === 'ready' && plugins === undefined);
+}
+
+// The desktop app installs plugins itself, so a desktop device gets no remote setup action.
+export function setupFor(snapshot: Snapshot): Setup | undefined {
+  const { dsh, deployment } = snapshot;
+  if (dsh === 'absent') return 'installDsh';
+  if (deployment === 'desktop') return;
+  if (dsh === 'inactive' && deployment === 'oneclick') return 'startDsh';
+  if (needsBridge(snapshot)) return 'installBridge';
+  if (dsh === 'ready' && outdated(snapshot.release)) return 'updateBridge';
+}
+
+// Compares the numeric parts only. A remote that reports no version is older than this build.
+function outdated(remote: string | undefined) {
+  if (!remote) return true;
+  const parts = (version: string) => version.split('-')[0].split('.').map(Number);
+  const [theirs, ours] = [parts(remote), parts(release)];
+  for (let i = 0; i < 3; i++) if (theirs[i] !== ours[i]) return theirs[i] < ours[i];
+  return false;
+}
+
+export function validPackage(name: unknown): name is string {
+  return (
+    typeof name === 'string' && name.length <= 214 && /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name)
+  );
+}
+
+export function validVersion(version: unknown): version is string {
+  return (
+    typeof version === 'string' &&
+    version.length <= 100 &&
+    /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(version)
+  );
+}
+
+export function validChange(change: Maintenance): change is PluginChange {
+  if (!change || typeof change !== 'object' || !('name' in change) || !validPackage(change.name)) return false;
+  if (change.kind === 'update') return validVersion(change.version);
+  if (change.kind === 'install') return change.version === undefined || validVersion(change.version);
+  return ['enable', 'disable', 'remove'].includes(change.kind) && change.version === undefined;
 }
 
 export interface SshLogin {
@@ -129,6 +289,7 @@ export interface Conversation {
 
 type RemoteQuery =
   | { action: 'catalog' }
+  | { action: 'plugins' }
   | { action: 'read'; workspaceId: string; sessionId: string; controls?: boolean; beforeSeq?: number };
 
 interface Address {
@@ -154,6 +315,7 @@ export type WorkspaceCommand =
 
 export type RemoteCommand =
   | WorkspaceCommand
+  | { action: 'pluginChange'; change: PluginChange }
   | (BridgeCall & { action: 'rpc' })
   | RemoteQuery
   | (Address & { action: 'open'; create: boolean })
@@ -173,6 +335,8 @@ export type RemoteCommand =
     };
 
 export interface RemoteReply {
+  plugins: Plugin[];
+  pluginChange: Application;
   directory: { path: string; entries: unknown[] } | null;
   mkdir: string;
   workspace: { id: string; title: string };
@@ -189,14 +353,21 @@ export interface RemoteReply {
   cancel: { sessionId: string };
 }
 
+export interface InspectOptions {
+  history?: boolean;
+  retry?: boolean;
+}
+
 export type Query =
   | { action: 'list' }
-  | { action: 'inspect'; id: string }
+  | ({ action: 'inspect'; id: string } & InspectOptions)
+  | { action: 'dshConfig'; id: string }
   | { action: 'remote'; id: string; command: RemoteQuery };
 
 export type Command =
   | Query
   | { action: 'remote'; id: string; command: RemoteCommand }
+  | { action: 'manage'; id: string; intent: Maintenance }
   | { action: 'sshFingerprint'; address: string }
   | { action: 'sshConnect'; address: string; fingerprint: string; login: SshLogin }
   | { action: 'remove'; id: string };
@@ -220,6 +391,24 @@ const errors = [
   'storage',
   'limit',
   'network',
+  'unsupported',
+  'access',
+  'conflict',
+  'pluginInstalled',
+  'oneclick',
+  'oneclickDownload',
+  'oneclickIntegrity',
+  'configRead',
+  'configSave',
+  'staleConfig',
+  'sudo',
+  'pnpm',
+  'bridge',
+  'service',
+  'plugin',
+  'incompatible',
+  'protected',
+  'unavailable',
 ] as const;
 export type ErrorCode = (typeof errors)[number];
 

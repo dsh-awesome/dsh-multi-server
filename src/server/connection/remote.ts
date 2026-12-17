@@ -1,6 +1,6 @@
 import { pipeline } from 'node:stream/promises';
 import type { Client, ClientChannel } from 'ssh2';
-import { isErrorCode, type RemoteCommand, type RemoteReply } from '../../shared';
+import { deadlines, isErrorCode, validVersion, type RemoteCommand, type RemoteReply } from '../../shared';
 import { check, ServerError } from '../errors';
 import { maxPayload, maxRequest, readFrame, socketName, validReply } from './protocol';
 
@@ -46,7 +46,7 @@ async function exchange(
 }
 
 export async function identify(client: Client, path: string, localId: string) {
-  const { version, id, name } = await exchange(client, path, { action: 'hello' }, 3500);
+  const { version, id, name, plugins, release } = await exchange(client, path, { action: 'hello' }, 3500);
   check(
     version === 1 &&
       typeof id === 'string' &&
@@ -55,7 +55,13 @@ export async function identify(client: Client, path: string, localId: string) {
       name.length <= 255,
   );
   check(id !== localId, 'self');
-  return { id, path, name };
+  return {
+    id,
+    path,
+    name,
+    plugins: typeof plugins === 'boolean' ? plugins : undefined,
+    release: validVersion(release) ? release : undefined,
+  };
 }
 
 export async function call<C extends RemoteCommand>(
@@ -64,31 +70,12 @@ export async function call<C extends RemoteCommand>(
   command: C,
   data?: AsyncIterable<Uint8Array>,
 ): Promise<RemoteReply[C['action']]> {
-  check(
-    command &&
-      [
-        'workspace',
-        'directory',
-        'mkdir',
-        'rpc',
-        'catalog',
-        'read',
-        'send',
-        'cancel',
-        'open',
-        'permission',
-        'model',
-        'upload',
-        'command',
-        'image',
-      ].includes(command.action),
-  );
   check((command.action === 'upload') === !!data);
   const { value } = await exchange(
     client,
     endpoint.path,
     { target: endpoint.id, command },
-    data ? 120000 : 20000,
+    command.action === 'pluginChange' ? deadlines.pluginChange : data ? deadlines.upload : deadlines.remoteCall,
     data,
   );
   check(validReply(command.action, value));

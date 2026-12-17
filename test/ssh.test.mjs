@@ -40,6 +40,9 @@ test('default keys require a trusted host and stay on disk', async (t) => {
   unlinkSync(file);
   await local.restart();
   assert.equal((await local.call('inspect', { id })).error, 'sshDefaults');
+  writeFileSync(file, key.private, { mode: 0o600 });
+  assert.equal((await local.call('inspect', { id })).error, 'sshDefaults');
+  assert.equal((await local.call('inspect', { id, retry: true })).dsh, 'absent');
 });
 
 test('SSH commands require approval and cannot run through HTTP', async (t) => {
@@ -82,7 +85,7 @@ test('cancelling a command leaves the SSH connection usable', async (t) => {
   assert.equal((await tool('ssh', { server: id, command: 'ok' })).exitCode, 0);
 });
 
-test('host bridge reuses a saved connection without exposing credentials or HTTP execution', async (t) => {
+test('host bridge reuses a saved connection without exposing credentials', async (t) => {
   const { local, connect, address, attempts } = await setup(t);
   const { id } = await connect();
   const bridge = local.services.get('dshMultiServer');
@@ -92,7 +95,6 @@ test('host bridge reuses a saved connection without exposing credentials or HTTP
   const result = await bridge.exec(id, 'cat', AbortSignal.timeout(3000), data);
   assert.equal(result.stdout, data);
   assert.equal(attempts.length, count);
-  assert.deepEqual(await local.call('exec', { id, command: 'cat' }), { error: 'invalid' });
   await local.call('remove', { id });
   assert.deepEqual(bridge.list(), []);
   assert.throws(() => bridge.exec(id, 'cat', AbortSignal.timeout(3000)), /missing/);

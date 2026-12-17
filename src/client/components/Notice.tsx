@@ -1,13 +1,9 @@
 import * as React from 'react';
 
-import type { ErrorCode } from '../../shared';
-import { text } from '../locale';
-
-export function Notice({ error }: { error?: ErrorCode }) {
-  if (!error) return null;
+export function Notice({ id, children }: React.PropsWithChildren<{ id?: string }>) {
   return (
-    <p className="notice" role="alert">
-      {text.errors[error]}
+    <p id={id} className="notice" role="alert">
+      {children}
     </p>
   );
 }

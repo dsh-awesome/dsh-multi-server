@@ -1,7 +1,7 @@
-import type { DshStatus, Resources } from '../../shared';
+import type { DshStatus, Resources, Snapshot } from '../../shared';
 import { socketName } from './protocol';
 
-// Fixed, read-only shell input. Never interpolate a server address or user-supplied path.
+// Fixed, read-only shell input: nothing from the server address or the user is interpolated into it.
 const sample = String.raw`
 export LC_ALL=C
 counters() {
@@ -25,7 +25,13 @@ else
   printf 'system %s\n' "$(uname -sr)"
 fi
 state=absent
-if command -v dsh >/dev/null || [ -x /opt/dsh-web/node/bin/node ]; then state=missing; fi
+deployment=cli
+if command -v dsh >/dev/null; then state=missing; fi
+if [ -f /etc/systemd/system/dsh-web.service ] || [ -f /etc/dsh-oneclick.json ]; then
+  state=missing; deployment=oneclick
+elif [ -x /opt/dsh-web/node/bin/node ] && [ ! -f /opt/dsh-web/.oneclick ]; then
+  state=missing; deployment=oneclick
+fi
 for base in "$DSH_HOME" "$HOME/.dsh" /var/lib/dsh-web/.dsh; do
   [ -n "$base" ] || continue
   if [ "$base" = /var/lib/dsh-web/.dsh ] && [ -d /var/lib/dsh-web ] && [ ! -x /var/lib/dsh-web ]; then state=denied; continue; fi
@@ -34,10 +40,14 @@ for base in "$DSH_HOME" "$HOME/.dsh" /var/lib/dsh-web/.dsh; do
   if [ ! -x "$base" ]; then state=denied; continue; fi
   for dir in "$base/profiles/web" "$base/profiles/desktop"; do
     [ -d "$dir" ] || continue
+    target=cli
+    if [ "$base" = /var/lib/dsh-web/.dsh ]; then target=oneclick; fi
+    if [ "$dir" = "$base/profiles/desktop" ]; then target=desktop; fi
     if [ ! -x "$dir" ]; then state=denied; continue; fi
     sock="$dir/${socketName}"
     if [ -S "$sock" ]; then
       if [ -w "$sock" ]; then
+        deployment=$target
         printf 'socket %s\n' "$sock"
         state=inactive
         break 2
@@ -45,13 +55,15 @@ for base in "$DSH_HOME" "$HOME/.dsh" /var/lib/dsh-web/.dsh; do
       state=denied
     elif [ -d "$dir/.dsh-multi-server" ] && [ ! -x "$dir/.dsh-multi-server" ]; then
       state=denied
-    elif [ -f "$dir/node_modules/@dsh-awesome/dsh-multi-server/package.json" ] || [ -f "$dir/node_modules/dsh-multi-server/package.json" ]; then
-      [ "$state" = denied ] || state=inactive
-    elif [ "$state" = absent ]; then state=missing
+    elif [ -f "$dir/node_modules/@dsh-awesome/dsh-multi-server/package.json" ]; then
+      if [ "$state" != denied ]; then state=inactive; deployment=$target; fi
+    elif [ "$state" = absent ] || { [ "$state" = missing ] && [ "$target" != desktop ]; }; then
+      state=missing; deployment=$target
     fi
   done
 done
 printf 'dsh %s\n' "$state"
+printf 'deployment %s\n' "$deployment"
 `;
 
 export function monitorCommand(first: boolean) {
@@ -102,7 +114,7 @@ export function parseSample(output: string, previous?: Counters) {
   const resources: Resources = {
     uptime: next.uptime,
     cores: numbers(data, 'cores', 1)?.[0],
-    load: numbers(data, 'load', 3)?.join(' · '),
+    load: numbers(data, 'load', 3)?.join(', '),
     memory: capacity(data, 'memory'),
     disk: capacity(data, 'disk'),
     system: data.get('system')?.slice(0, 100),
@@ -125,5 +137,8 @@ export function parseSample(output: string, previous?: Counters) {
   const state = data.get('dsh');
   const dsh: DshStatus =
     state === 'absent' || state === 'missing' || state === 'inactive' || state === 'denied' ? state : 'unknown';
-  return { resources, dsh, next, path: data.get('socket') };
+  const mode = data.get('deployment');
+  const deployment: Snapshot['deployment'] =
+    mode === 'oneclick' || mode === 'cli' || mode === 'desktop' ? mode : undefined;
+  return { resources, dsh, next, path: data.get('socket'), deployment };
 }

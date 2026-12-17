@@ -2,30 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { messageLimit } from '../shared';
+import type { Execution, ToolContext } from './context';
 import { check, errorCode } from './errors';
 import { validCommand, type Manager } from './manager';
-
-interface Execution {
-  name: string;
-  arguments: unknown;
-  agent?: { id: string };
-  signal: AbortSignal;
-}
-
-type Decision = {
-  kind: 'allow' | 'deny' | 'cancel' | 'ask';
-  reason?: string;
-  displayReason?: { en: string; zh: string };
-};
-
-export interface ToolContext {
-  tools: { register(tool: object): () => void };
-  on(
-    event: 'tools/pre-execute',
-    listener: (exec: Execution, next: () => Promise<Decision>) => Promise<Decision>,
-    options: { prepend: boolean },
-  ): void;
-}
 
 interface Task {
   server: string;
@@ -96,8 +75,8 @@ export function registerTools(ctx: ToolContext, manager: Manager) {
       if (!item) return { kind: 'deny', reason: 'Remote workspace unavailable' };
       const title = item.title.replace(/\s+/g, ' ').slice(0, 128);
       const isDefault = title === 'default-workspace';
-      const en = `Send this task to ${target.address} · ${isDefault ? 'Default workspace' : title}?`;
-      const zh = `将任务发送到 ${target.address} · ${isDefault ? '默认工作区' : title}？`;
+      const en = `Send this task to “${isDefault ? 'Default workspace' : title}” on ${target.address}?`;
+      const zh = `将任务发送到 ${target.address} 上的“${isDefault ? '默认工作区' : title}”？`;
       return {
         kind: 'ask',
         reason: en,

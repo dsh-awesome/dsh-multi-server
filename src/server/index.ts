@@ -1,4 +1,4 @@
-import { apiPath, name, type Command } from '../shared';
+import { apiPath, name, uploadPath, type Command } from '../shared';
 import { registerStreams } from './connection/streams';
 import { maxRequest } from './connection/protocol';
 import type { HostContext } from './context';
@@ -30,10 +30,15 @@ function run(manager: Manager, command: Command) {
     case 'list':
       return manager.list();
     case 'inspect':
-      return manager.inspect(command.id);
+      return manager.inspect(command.id, command);
     case 'remove':
       return manager.remove(command.id);
+    case 'manage':
+      return manager.manage(command.id, command.intent);
+    case 'dshConfig':
+      return manager.dshConfig(command.id);
     case 'remote':
+      check(command.command && command.command.action !== 'pluginChange');
       return manager.remote(command.id, command.command);
     case 'sshFingerprint':
       return manager.fingerprint(command.address);
@@ -47,7 +52,7 @@ function run(manager: Manager, command: Command) {
 export async function apply(ctx: HostContext) {
   const manager = await createManager(ctx);
   ctx.effect(() => () => manager.close());
-  // Host plugins only. Never accept shell commands through the browser route.
+  // Server-side plugins run shell commands through this service; the browser route has no command action.
   ctx.provide('dshMultiServer', {
     list: () => manager.list().servers.map(({ id, address }) => ({ id, address })),
     exec: manager.exec,
@@ -57,18 +62,13 @@ export async function apply(ctx: HostContext) {
   function route(upload: boolean) {
     const type = upload ? 'application/octet-stream' : 'application/json';
     ctx.connection.fetch.register({
-      path: upload ? apiPath + '/upload' : apiPath,
+      path: upload ? uploadPath : apiPath,
       methods: ['POST'],
       requestBody: upload ? 'streaming' : 'buffered',
       async fetch(request) {
         const headers = { 'Cache-Control': 'no-store' };
-        if (
-          request.method !== 'POST' ||
-          request.headers.get('x-dsh-multi-server') !== '1' ||
-          request.headers.get('content-type')?.split(';')[0] !== type
-        ) {
-          return new Response(null, { status: 415 });
-        }
+        if (request.headers.get('x-dsh-multi-server') !== '1') return new Response(null, { status: 403 });
+        if (request.headers.get('content-type')?.split(';')[0] !== type) return new Response(null, { status: 415 });
         try {
           if (upload) {
             check(request.body);

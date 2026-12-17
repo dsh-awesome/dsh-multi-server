@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { Command, ErrorCode, Query } from '../../shared';
+import type { Command, ErrorCode, Maintenance, Query } from '../../shared';
 import { errorCode, request } from '../lib/request';
 
 export function useAction() {
@@ -25,7 +25,17 @@ export function useAction() {
       if (!current.signal.aborted) setPending(false);
     }
   }
-  return { run, pending, error };
+  return { run, pending, error, clearError: () => setError(undefined) };
+}
+
+export function useMaintenance(id: string, refresh: () => void, close: () => void) {
+  const { run, pending, error } = useAction();
+  async function submit(intent: Maintenance) {
+    if (!(await run({ action: 'manage', id, intent }))) return;
+    refresh();
+    close();
+  }
+  return { submit, pending, error };
 }
 
 export function useQuery<T>(command: Query | null, interval: number, retry = interval) {
@@ -33,6 +43,11 @@ export function useQuery<T>(command: Query | null, interval: number, retry = int
   const [error, setError] = useState<ErrorCode>();
   const [version, setVersion] = useState(0);
   const refresh = useCallback(() => setVersion((value) => value + 1), []);
+  // Show a reply that a separate action already fetched, without requesting it again.
+  const accept = useCallback((value: T) => {
+    setData(value);
+    setError(undefined);
+  }, []);
   const body = command && JSON.stringify(command);
 
   useEffect(() => {
@@ -45,7 +60,7 @@ export function useQuery<T>(command: Query | null, interval: number, retry = int
     let timer: ReturnType<typeof setTimeout>;
     let current: AbortController | undefined;
     const load = async () => {
-      if (document.hidden) return;
+      if (document.hidden && interval) return;
       const requestController = new AbortController();
       current = requestController;
       const started = Date.now();
@@ -60,14 +75,17 @@ export function useQuery<T>(command: Query | null, interval: number, retry = int
         delay = retry;
         if (!requestController.signal.aborted) setError(errorCode(e));
       }
-      if (!requestController.signal.aborted) timer = setTimeout(load, Math.max(1000, delay - (Date.now() - started)));
+      if (delay && !requestController.signal.aborted)
+        timer = setTimeout(load, Math.max(1000, delay - (Date.now() - started)));
     };
     function update() {
       clearTimeout(timer);
       current?.abort();
       void load();
     }
-    document.addEventListener('visibilitychange', update);
+    // Editable settings load once. A visibility change must never replace a draft or its revision.
+    if (interval) document.addEventListener('visibilitychange', update);
+    else setError(undefined);
     void load();
     return () => {
       document.removeEventListener('visibilitychange', update);
@@ -75,5 +93,5 @@ export function useQuery<T>(command: Query | null, interval: number, retry = int
       clearTimeout(timer);
     };
   }, [body, interval, retry, version]);
-  return { data, error, refresh };
+  return { data, error, refresh, accept };
 }

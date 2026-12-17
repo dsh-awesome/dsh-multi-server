@@ -27,19 +27,19 @@ export function Servers({ data, refresh, onOpen }: Props) {
       icon={empty ? undefined : <IconPlusOutlineRegular size={13} />}
       onClick={() => setAdding(true)}
     >
-      {text.connect}
+      {text.ssh.connect}
     </Button>
   );
   return (
     <>
-      <header className="row">
-        <h2 className="grow">{text.title}</h2>
+      <header className="row page-head" data-window-drag>
+        <h1 className="grow">{text.title}</h1>
         {!empty && connect}
       </header>
       {empty ? (
         <div className="empty">
           <IconTerminalOutlineRegular size={24} />
-          <p>{text.sshEmpty}</p>
+          <p>{text.ssh.empty}</p>
           {connect}
         </div>
       ) : (

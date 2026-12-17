@@ -1,26 +1,69 @@
 .dsh-multi-server {
-  --tone: var(--dsw-alias-state-business-primary);
+  --multi-server-tone: var(--dsw-alias-state-business-primary);
   min-width: 0;
   color: var(--dsw-alias-label-primary);
   font: var(--dsw-font-xs-13);
 }
 
 .dsh-multi-server [data-tone='warning'] {
-  --tone: var(--dsw-alias-state-warn-primary);
+  --multi-server-tone: var(--dsw-alias-state-warn-primary);
 }
 
 .dsh-multi-server [data-tone='danger'] {
-  --tone: var(--dsw-alias-state-error-primary);
+  --multi-server-tone: var(--dsw-alias-state-error-primary);
 }
 
-.dsh-multi-server.settings {
+/*
+ * The shell of the host's main pages (Plugins, Automation tasks): a scroll pane whose 9px rail sits at the pane
+ * edge, around a centred 960px column. The header row starts at the window's top edge and carries the top inset.
+ */
+.dsh-multi-server.page {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  --dsh-scrollbar-width: 9px;
+  --dsh-scrollbar-thumb-border: 2px;
+  background: var(--dsw-alias-bg-base);
+}
+
+.dsh-multi-server .page-content {
   container-type: inline-size;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  min-height: 100%;
-  box-sizing: border-box;
-  padding-block: 8px;
   gap: 24px;
+  max-width: calc(960px + 2 * clamp(24px, 4vw, 48px));
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 0 clamp(24px, 4vw, 48px) 48px;
+}
+
+@media (max-width: 767px) {
+  .dsh-multi-server .page-content {
+    padding-inline: 20px;
+  }
+}
+
+.dsh-multi-server .page-head {
+  padding-top: 28px;
+}
+
+/* The macOS window strip sits over the top of the main panel. */
+html[data-platform='darwin'] .dsh-multi-server .page-head {
+  padding-top: calc(28px + var(--dsh-frame-top-clearance, 0px));
+}
+
+.dsh-multi-server.plugin-config {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dsh-multi-server.plugin-config p {
+  color: var(--dsw-alias-label-secondary);
 }
 
 .dsh-multi-server .empty {
@@ -48,16 +91,15 @@
   min-height: 72px;
 }
 
+.dsh-multi-server h1,
 .dsh-multi-server h2,
 .dsh-multi-server h3,
 .dsh-multi-server p {
   margin: 0;
 }
 
-.dsh-multi-server h2 {
-  font-size: 18px;
-  line-height: 28px;
-  font-weight: 500;
+.dsh-multi-server h1 {
+  font: var(--dsw-font-l-20);
   overflow-wrap: anywhere;
 }
 
@@ -77,8 +119,9 @@
   align-items: flex-start;
 }
 
-/* The Plugins page's back control. */
-.dsh-multi-server .back {
+/* Icon-only buttons: the server detail page's back control and the plugin list tools. */
+.dsh-multi-server .back,
+.dsh-multi-server .tool-button {
   width: 28px;
   padding: 0;
   color: var(--dsw-alias-label-secondary);
@@ -121,7 +164,7 @@
   white-space: nowrap;
 }
 
-/* The geometry of the Plugins page's failure notice; without `data-alert` it is a plain hint. */
+/* Match the host's plugin notice, including the optional retry action. */
 .dsh-multi-server .callout {
   display: flex;
   flex-wrap: wrap;
@@ -131,6 +174,11 @@
   padding: 12px 14px;
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-multi-server .callout:not([data-alert='true']) {
+  align-items: center;
 }
 
 .dsh-multi-server .callout[data-alert='true'] {
@@ -158,19 +206,23 @@
   white-space: nowrap;
 }
 
+/* With a retry button, the close button sits right after it. */
+.dsh-multi-server .callout button + .tool-button {
+  margin-left: 0;
+}
+
 /* The host's destructive confirm: a primary button filled with the error colour. */
 .dsh-multi-server-danger {
   --dsw-alias-button-primary-fill: var(--dsw-alias-state-error-primary);
   --dsw-alias-button-primary-hover: var(--dsw-alias-state-error-primary);
 }
 
-.dsh-multi-server.connect {
+.dsh-multi-server.dialog-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 
-.dsh-multi-server.connect label,
 .dsh-multi-server .credential {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -208,23 +260,19 @@
  * Host list rows have no border, only a hover fill on a large radius. The fill reaches 8px past
  * the content on both sides, so the row's content stays in line with the headings and cards.
  */
-.dsh-multi-server .item {
+.dsh-multi-server .item.server {
   box-sizing: border-box;
-  width: calc(100% + 16px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
   height: auto;
   min-height: 48px;
   margin-inline: -8px;
-  padding: 12px 8px;
+  padding: 14px 8px;
   border-radius: var(--dsw-radius-lg);
-  gap: 12px;
+  font: var(--dsw-font-s-14);
   text-align: left;
   white-space: normal;
-}
-
-.dsh-multi-server .item .grow {
-  display: grid;
-  gap: 2px;
-  overflow-wrap: anywhere;
 }
 
 .dsh-multi-server .item svg {
@@ -237,19 +285,6 @@
   gap: 4px;
 }
 
-.dsh-multi-server .item.server {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  padding-block: 14px;
-  font: var(--dsw-font-s-14);
-}
-
-/* A grid item ignores the bleed width above; stretching it across both negative margins does the same. */
-.dsh-multi-server .servers .item {
-  width: auto;
-}
-
 .dsh-multi-server .server .row {
   flex-wrap: nowrap;
 }
@@ -260,6 +295,19 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* In a narrow row the tag gives up its width before the address does. */
+.dsh-multi-server .server-tag {
+  flex-shrink: 100;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.dsh-multi-server .server-tag > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dsh-multi-server .readings {
@@ -291,21 +339,23 @@
   white-space: nowrap;
 }
 
-.dsh-multi-server .bar {
+.dsh-multi-server .bar,
+.dsh-multi-server .meter {
   grid-column: 1 / -1;
   height: 3px;
   overflow: hidden;
   border-radius: 999px;
   corner-shape: round;
-  background: color-mix(in srgb, var(--tone) 18%, transparent);
+  background: color-mix(in srgb, var(--multi-server-tone) 18%, transparent);
 }
 
-.dsh-multi-server .bar span {
+.dsh-multi-server .bar span,
+.dsh-multi-server .meter span {
   display: block;
   height: 100%;
   border-radius: 999px;
   corner-shape: round;
-  background: var(--tone);
+  background: var(--multi-server-tone);
   transition: width var(--ds-transition-duration-slow, 0.3s);
 }
 
@@ -384,7 +434,8 @@
 }
 
 /* The host leaves the ring colour unset by default, so it needs the same fallback the host uses. */
-.dsh-multi-server summary:focus-visible {
+.dsh-multi-server summary:focus-visible,
+.dsh-multi-server .plugin-status:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 2px;
 }
@@ -423,21 +474,7 @@
 }
 
 .dsh-multi-server .meter {
-  grid-column: 1 / -1;
   height: 8px;
-  overflow: hidden;
-  border-radius: 999px;
-  corner-shape: round;
-  background: color-mix(in srgb, var(--tone) 18%, transparent);
-}
-
-.dsh-multi-server .meter span {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  corner-shape: round;
-  background: var(--tone);
-  transition: width var(--ds-transition-duration-slow, 0.3s);
 }
 
 /* Two rows as tall together as the disk card's figure and bar, so the pair of cards ends level. */
@@ -463,7 +500,7 @@
 
 .dsh-multi-server .trend .line {
   fill: none;
-  stroke: var(--tone);
+  stroke: var(--multi-server-tone);
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -471,7 +508,7 @@
 }
 
 .dsh-multi-server .trend .area {
-  fill: var(--tone);
+  fill: var(--multi-server-tone);
   opacity: 0.12;
 }
 
@@ -496,7 +533,7 @@
   margin: -4px 0 0 -4px;
   border-radius: 50%;
   corner-shape: round;
-  background: var(--tone);
+  background: var(--multi-server-tone);
   box-shadow: 0 0 0 2px var(--dsw-alias-bg-base);
 }
 
@@ -527,4 +564,273 @@
   .dsh-multi-server .meter span {
     transition: none;
   }
+}
+
+.dsh-multi-server .dsh-row {
+  flex-wrap: nowrap;
+}
+
+.dsh-multi-server .dsh-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dsh-multi-server .dsh-row > button {
+  flex: none;
+}
+
+.dsh-multi-server .dsh-status h3 {
+  font: var(--dsw-font-s-14);
+}
+
+.dsh-multi-server .plugin-panel {
+  position: relative;
+}
+
+.dsh-multi-server .plugin-panel[open] > summary {
+  line-height: 28px;
+}
+
+.dsh-multi-server .plugins {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.dsh-multi-server .plugin-heading {
+  position: absolute;
+  inset-block-start: 16px;
+  inset-inline-end: 16px;
+}
+
+@container (max-width: 270px) {
+  .dsh-multi-server .plugin-heading {
+    position: static;
+    justify-content: flex-end;
+    margin-bottom: 12px;
+  }
+}
+
+.dsh-multi-server .plugin-more {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  padding-top: 12px;
+}
+
+.dsh-multi-server .plugin {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  min-height: 28px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  padding-block: 12px;
+}
+
+.dsh-multi-server .plugin:last-child {
+  padding-bottom: 0;
+}
+
+.dsh-multi-server .plugin-icon {
+  display: flex;
+  flex: none;
+
+  & img {
+    object-fit: contain;
+  }
+}
+
+.dsh-multi-server .plugin-name,
+.dsh-multi-server .plugin-version {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dsh-multi-server .plugin-name {
+  /* Keep the package name visible when its npm scope is too long. */
+  direction: rtl;
+  font: var(--dsw-font-s-14);
+}
+
+.dsh-multi-server .plugin-version {
+  flex: none;
+  max-width: 25%;
+}
+
+.dsh-multi-server .plugin-actions {
+  flex: none;
+  flex-wrap: nowrap;
+  margin-inline-start: auto;
+}
+
+.dsh-multi-server .plugin-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 24px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dsh-multi-server .plugin-status[data-status='enabled'] {
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.dsh-multi-server .plugin-status[data-status='locked'] {
+  margin-inline-start: auto;
+}
+
+.dsh-multi-server .plugin-status[data-status='broken'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dsh-multi-server-dialog {
+  max-height: 100%;
+  overflow-wrap: anywhere;
+}
+
+.dsh-multi-server-dialog-content {
+  overflow-y: auto;
+}
+
+.dsh-multi-server .invalid-field {
+  border-color: var(--dsw-alias-state-error-primary);
+}
+
+.dsh-multi-server.dsh-settings,
+.dsh-multi-server .setting-choices,
+.dsh-multi-server .setting-access,
+.dsh-multi-server .field,
+.dsh-multi-server .setting-access [role='tabpanel'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.dsh-multi-server .setting-access [role='tabpanel']:empty {
+  display: none;
+}
+
+.dsh-multi-server.dsh-settings {
+  gap: 20px;
+  font: var(--dsw-font-s-14);
+}
+
+.dsh-multi-server .setting-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dsh-multi-server .field {
+  gap: 6px;
+}
+
+.dsh-multi-server.dialog-form .field label {
+  font-weight: 500;
+}
+
+@container (max-width: 400px) {
+  .dsh-multi-server .plugin {
+    gap: 6px;
+  }
+
+  .dsh-multi-server .plugin-actions {
+    gap: 2px;
+  }
+}
+
+@container (max-width: 280px) {
+  .dsh-multi-server .plugin {
+    gap: 4px;
+  }
+}
+
+/* The remote badge stays visible when DSH hides the row actions. */
+.dsh-multi-server-workspace [aria-expanded] .remote-actions,
+.dsh-multi-server-workspace [aria-expanded]:focus-within .remote-actions > span:first-child {
+  display: inline-flex;
+}
+
+.dsh-multi-server-thread {
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-s-14);
+  container-type: inline-size;
+}
+
+.dsh-multi-server-thread > [data-phase] {
+  flex: 1;
+  min-height: 0;
+}
+
+.dsh-multi-server-thread > .notices {
+  padding: 12px 28px 0;
+}
+
+.dsh-multi-server-thread > .loading {
+  display: grid;
+  margin: auto;
+}
+
+.dsh-multi-server-thread > header {
+  display: flex;
+  align-items: center;
+  min-height: 50px;
+  padding: 0 12px 0 max(28px, var(--dsh-frame-leading-clearance, 0px));
+  gap: 8px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+.dsh-multi-server-thread [data-remote-corner] {
+  display: flex;
+  margin-left: auto;
+  -webkit-app-region: no-drag;
+}
+
+.dsh-multi-server-thread > header h2 {
+  font: var(--dsw-font-s-strong-14);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin: 0;
+}
+
+.dsh-multi-server-thread .location {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
+  font: var(--dsw-font-xxs-12);
+}
+
+.dsh-multi-server-thread .location svg {
+  flex: none;
+}
+
+.dsh-multi-server-thread .location span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@container (max-width: 540px) {
+  .dsh-multi-server-thread > header {
+    padding-inline: 10px;
+  }
+
+  .dsh-multi-server-thread .location {
+    max-width: 46%;
+  }
+}
+
+/* These controls target the local DSH host. */
+.dsh-multi-server-thread [data-slot='conversation.chat.assistant-actions'],
+.dsh-multi-server-thread [data-clock] > button ~ button {
+  display: none !important;
 }

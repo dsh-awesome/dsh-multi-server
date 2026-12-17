@@ -14,44 +14,49 @@ interface Settings {
   servers: SavedServer[];
 }
 
+function usable(server: SavedServer) {
+  try {
+    checkLogin(server.login);
+    return (
+      typeof server.id === 'string' &&
+      isFingerprint(server.fingerprint) &&
+      sshAddress(server.address).address === server.address
+    );
+  } catch {
+    return false;
+  }
+}
+
 function decode(value: unknown): Settings {
   const data = value as Settings;
   check(data && typeof data.id === 'string' && Array.isArray(data.servers), 'storage');
-  for (const server of data.servers) {
-    check(server && typeof server.id === 'string' && isFingerprint(server.fingerprint), 'storage');
-    check(sshAddress(server.address).address === server.address, 'storage');
-    checkLogin(server.login);
-  }
-  return data;
+  // Drop an unusable entry instead of losing every other saved server.
+  return { id: data.id, servers: data.servers.filter(usable) };
 }
 
 export async function openSettings(credentials: Credentials, directory: string) {
   const record = name + '/ssh-' + createHash('sha256').update(directory).digest('hex').slice(0, 24);
+  let current: Settings | undefined;
+  // The host serializes writers of a record, so each change sees the previous one.
   async function update(change?: (servers: SavedServer[]) => SavedServer[]) {
+    let next: Settings | undefined;
     try {
-      const grant = await credentials.modifyRecord(record, async (previous) => {
+      await credentials.modifyRecord(record, async (previous) => {
         const data = previous ? decode(previous.payload) : { id: randomUUID(), servers: [] };
-        if (previous && !change) return undefined;
-        return { kind: 'grant', payload: change ? { ...data, servers: change(data.servers) } : data };
+        next = change ? { ...data, servers: change(data.servers) } : data;
+        return previous && !change ? undefined : { kind: 'grant', payload: next };
       });
-      return decode(grant.payload);
     } catch (error) {
       if (error instanceof ServerError) throw error;
       throw new ServerError('storage');
     }
+    current = next;
   }
-  let current = await update();
-  let writes = Promise.resolve();
+  await update();
   return {
     get current() {
-      return current;
+      return current!;
     },
-    save(change: (servers: SavedServer[]) => SavedServer[]) {
-      const done = writes.then(async () => {
-        current = await update(change);
-      });
-      writes = done.catch(() => {});
-      return done;
-    },
+    save: update,
   };
 }

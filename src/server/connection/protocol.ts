@@ -58,79 +58,28 @@ function validWorkspace(value: unknown) {
   return named(value) && Array.isArray(value.sessions) && value.sessions.every(validSession);
 }
 
-function validPart(part: unknown) {
-  if (!record(part)) return false;
-  if (part.type === 'tool-call')
-    return typeof part.name === 'string' && typeof part.id === 'string' && part.arguments === '';
-  return (part.type === 'text' || part.type === 'reasoning') && typeof part.text === 'string';
-}
+const eventTypes = new Set([
+  'command/run',
+  'command/done',
+  'turn/start',
+  'step/start',
+  'step/end',
+  'turn/end',
+  'user/message',
+  'assistant/message',
+  'tool/call',
+  'tool/result',
+]);
 
+// The remote build shapes each event's data for display. Only check what the page and the host index by.
 function validEvent(event: unknown) {
-  if (!record(event) || !Number.isSafeInteger(event.seq) || !Number.isFinite(event.time) || !record(event.data))
-    return false;
-  const { source, content, message, reason } = event.data;
-  switch (event.type) {
-    case 'command/run':
-      return typeof event.data.commandId === 'string' && typeof event.data.name === 'string';
-    case 'command/done':
-      return (
-        typeof event.data.commandId === 'string' &&
-        typeof event.data.kind === 'string' &&
-        (event.data.text === undefined || typeof event.data.text === 'string')
-      );
-    case 'turn/start':
-    case 'step/start':
-    case 'step/end':
-      return Number.isSafeInteger(event.data.turn);
-    case 'turn/end':
-      if (!record(reason) || typeof reason.kind !== 'string') return false;
-      if (reason.kind === 'aborted') return record(reason.reason) && typeof reason.reason.kind === 'string';
-      if (reason.kind === 'error') return record(reason.error) && typeof reason.error.message === 'string';
-      return true;
-    case 'user/message':
-      return (
-        record(source) &&
-        source.kind === 'user' &&
-        Array.isArray(content) &&
-        content.every(
-          (part) =>
-            record(part) &&
-            (part.type === 'text'
-              ? typeof part.text === 'string'
-              : record(part.attachment) &&
-                typeof part.attachment.attachmentId === 'string' &&
-                Number.isSafeInteger(part.attachment.bytes) &&
-                (part.type === 'file'
-                  ? typeof part.attachment.name === 'string'
-                  : part.type === 'image' && /^image\/(png|jpeg|gif|webp)$/.test(String(part.attachment.mediaType)))),
-        )
-      );
-    case 'assistant/message':
-      return (
-        record(message) &&
-        record(message.source) &&
-        typeof message.source.provider === 'string' &&
-        typeof message.source.model === 'string' &&
-        Array.isArray(message.content) &&
-        message.content.every(validPart) &&
-        Array.isArray(event.data.stream) &&
-        !event.data.stream.length
-      );
-    case 'tool/call':
-      return (
-        typeof event.data.name === 'string' && typeof event.data.callId === 'string' && event.data.arguments === ''
-      );
-    case 'tool/result':
-      return (
-        record(message) &&
-        record(message.source) &&
-        typeof message.source.callId === 'string' &&
-        Array.isArray(message.content) &&
-        !message.content.length
-      );
-    default:
-      return false;
-  }
+  return (
+    record(event) &&
+    Number.isSafeInteger(event.seq) &&
+    Number.isFinite(event.time) &&
+    eventTypes.has(event.type as string) &&
+    record(event.data)
+  );
 }
 
 function selection(value: unknown) {
@@ -146,6 +95,20 @@ function selection(value: unknown) {
 
 export function validReply<A extends keyof RemoteReply>(action: A, value: unknown): value is RemoteReply[A] {
   switch (action) {
+    case 'plugins':
+      return (
+        Array.isArray(value) &&
+        value.every(
+          (item) =>
+            record(item) &&
+            typeof item.name === 'string' &&
+            (item.version === undefined || typeof item.version === 'string') &&
+            (item.icon === undefined || typeof item.icon === 'string') &&
+            ['enabled', 'broken', 'locked', 'removable', 'updatable'].every((key) => typeof item[key] === 'boolean'),
+        )
+      );
+    case 'pluginChange':
+      return value === 'applied' || value === 'restart-required' || value === 'overridden';
     case 'directory':
       return (
         value === null ||
@@ -200,15 +163,17 @@ export function validReply<A extends keyof RemoteReply>(action: A, value: unknow
     case 'upload':
       return record(value) && typeof value.receiptId === 'string' && (record(value.file) || record(value.image));
     case 'read':
-      return (
-        record(value) &&
-        (!value.selection || selection(value.selection)) &&
-        typeof value.status === 'string' &&
-        ['running', 'idle', 'attention', 'failed', 'cancelled'].includes(value.status) &&
-        typeof value.hasMore === 'boolean' &&
-        Array.isArray(value.events) &&
-        value.events.every(validEvent)
-      );
+      if (
+        !record(value) ||
+        (value.selection && !selection(value.selection)) ||
+        !['running', 'idle', 'attention', 'failed', 'cancelled'].includes(value.status as string) ||
+        typeof value.hasMore !== 'boolean' ||
+        !Array.isArray(value.events)
+      )
+        return false;
+      // Skip an event this build cannot show instead of failing the whole page.
+      value.events = value.events.filter(validEvent);
+      return true;
     case 'send':
     case 'cancel':
       return record(value) && typeof value.sessionId === 'string' && !!value.sessionId;

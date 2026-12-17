@@ -1,29 +1,16 @@
 import * as React from 'react';
+import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client';
 
-import type { Resources as Readings } from '../../shared';
-import { bytes, duration, percent, rate, share, tone } from '../lib/format';
-import type { Sample } from '../lib/history';
+import { share, type Resources as Readings, type Sample } from '../../shared';
+import { bytes, percent, rate, tone, type Tone } from '../lib/format';
 import { text } from '../locale';
-import { Card } from './Card';
-import { Meter } from './Meter';
 import { Trend } from './Trend';
 
-interface FlowProps {
-  metric: 'download' | 'upload';
+interface Card {
+  title: string;
+  note?: string;
   value?: number;
-  history: Sample[];
-}
-
-function Flow({ metric, value, history }: FlowProps) {
-  const reading = rate(value);
-  return (
-    <>
-      <span className="value" aria-label={text[metric] + ' ' + reading}>
-        {metric === 'download' ? '↓' : '↑'} {reading}
-      </span>
-      <Trend history={history} metric={metric} height={32} />
-    </>
-  );
+  chart?: React.ReactNode;
 }
 
 export function Resources({ data, history }: { data: Readings; history: Sample[] }) {
@@ -31,73 +18,83 @@ export function Resources({ data, history }: { data: Readings; history: Sample[]
   const traffic = download !== undefined || upload !== undefined;
   const memoryUse = memory && share(memory.used, memory.total);
   const diskUse = disk && share(disk.used, disk.total);
-  const facts = [
-    [text.os, data.system],
-    [text.uptime, data.uptime === undefined ? undefined : duration(data.uptime)],
-    [text.loadAverage, data.load],
-  ].filter(([, value]) => value);
-
-  return (
-    <div className="resources">
-      {(cpu !== undefined || memory || disk || traffic) && (
-        <div className="cards">
-          <Card
-            title={text.cpu}
-            note={data.cores ? text.cores(data.cores) : undefined}
-            value={cpu === undefined ? undefined : percent(cpu)}
-            tone={cpu === undefined ? undefined : tone(cpu)}
+  if (cpu === undefined && !memory && !disk && !traffic) return null;
+  const flow = (metric: 'download' | 'upload', value?: number) => (
+    <>
+      <span
+        className="value"
+        aria-label={text.resources[metric] + ' ' + (value === undefined ? text.resources.unavailable : rate(value))}
+      >
+        {metric === 'download' ? '↓' : '↑'} {rate(value)}
+      </span>
+      <Trend history={history} metric={metric} height={32} />
+    </>
+  );
+  const cards: Card[] = [
+    {
+      title: text.resources.cpu,
+      note: data.cores ? text.resources.cores(data.cores) : undefined,
+      value: cpu,
+      chart: cpu !== undefined && <Trend history={history} metric="cpu" tone={tone(cpu)} height={48} />,
+    },
+    {
+      title: text.resources.memory,
+      note: memory && `${bytes(memory.used)} / ${bytes(memory.total)}`,
+      value: memoryUse,
+      chart: memoryUse !== undefined && <Trend history={history} metric="memory" tone={tone(memoryUse)} height={48} />,
+    },
+    {
+      title: text.resources.disk,
+      note: disk && text.resources.remaining(bytes(disk.available)),
+      value: diskUse,
+      chart: disk && diskUse !== undefined && (
+        <div className="usage">
+          <span>/</span>
+          <span className="capacity">
+            {bytes(disk.used)} / {bytes(disk.total)}
+          </span>
+          <div
+            className="meter"
+            data-tone={tone(diskUse)}
+            role="meter"
+            aria-label={text.resources.disk}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(diskUse)}
           >
-            {cpu === undefined ? undefined : <Trend history={history} metric="cpu" tone={tone(cpu)} height={48} />}
-          </Card>
-          <Card
-            title={text.memory}
-            note={memory && `${bytes(memory.used)} / ${bytes(memory.total)}`}
-            value={memoryUse === undefined ? undefined : percent(memoryUse)}
-            tone={memoryUse === undefined ? undefined : tone(memoryUse)}
-          >
-            {memoryUse === undefined ? undefined : (
-              <Trend history={history} metric="memory" tone={tone(memoryUse)} height={48} />
-            )}
-          </Card>
-          <Card
-            title={text.disk}
-            note={disk && text.remaining(bytes(disk.available))}
-            value={diskUse === undefined ? undefined : percent(diskUse)}
-            tone={diskUse === undefined ? undefined : tone(diskUse)}
-          >
-            {!disk || diskUse === undefined ? undefined : (
-              <div className="usage">
-                <span>/</span>
-                <span className="capacity">
-                  {bytes(disk.used)} / {bytes(disk.total)}
-                </span>
-                <Meter label={text.disk} value={diskUse} />
-              </div>
-            )}
-          </Card>
-          <Card title={text.network}>
-            {!traffic ? undefined : (
-              <div className="flows">
-                <Flow metric="download" value={download} history={history} />
-                <Flow metric="upload" value={upload} history={history} />
-              </div>
-            )}
-          </Card>
+            <span style={{ width: diskUse + '%' }} />
+          </div>
         </div>
-      )}
-      {facts.length > 0 && (
-        <details className="card">
-          <summary>{text.system}</summary>
-          <dl className="facts">
-            {facts.map(([label, value]) => (
-              <React.Fragment key={label}>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </React.Fragment>
-            ))}
-          </dl>
-        </details>
-      )}
+      ),
+    },
+    {
+      title: text.resources.network,
+      chart: traffic && (
+        <div className="flows">
+          {flow('download', download)}
+          {flow('upload', upload)}
+        </div>
+      ),
+    },
+  ];
+  return (
+    <div className="cards">
+      {cards.map(({ title, note, value, chart }) => {
+        const level: Tone = value === undefined ? 'normal' : tone(value);
+        return (
+          <section key={title} className="card">
+            <header>
+              <h3>{title}</h3>
+              {level !== 'normal' && (
+                <Tag tone={level}>{level === 'danger' ? text.resources.critical : text.resources.high}</Tag>
+              )}
+              {note && <span className="note">{note}</span>}
+            </header>
+            {value !== undefined && <div className="value">{percent(value)}</div>}
+            {chart || <p className="note">{text.resources.unavailable}</p>}
+          </section>
+        );
+      })}
     </div>
   );
 }

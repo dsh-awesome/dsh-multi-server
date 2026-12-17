@@ -1,3 +1,4 @@
-dist
+dist/
+artifacts/
 package-lock.json
 cordis.patch.yml

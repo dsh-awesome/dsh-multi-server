@@ -34,7 +34,6 @@ function provide<T>(ctx: ClientContext, name: string, id: string, bind: (native:
 function uploads(ctx: ClientContext, id: string, actions: Actions) {
   async function post({ path, body, signal }: Upload) {
     const params = new URL(path, document.baseURI).searchParams;
-    if (params.get('sessionId') !== id) throw new Error(text.errors.missing);
     actions.upload.forEach((value, key) => params.set(key, value));
     params.set('size', String(body.size));
     try {
@@ -55,12 +54,22 @@ function uploads(ctx: ClientContext, id: string, actions: Actions) {
     ...bar,
     addFiles(files, directories) {
       // A Desktop path mention is meaningless on the SSH host. Always stage the selected bytes.
-      if (directories?.size) return text.errors.invalid;
-      const items = drafts.createDrafts(id, files, true);
-      const ids = items.map((item) => item.id);
-      if (bar.keyboard.addFiles([], ids)) return null;
-      drafts.releaseDraftAttachments(items);
-      return text.errors.busy;
+      if (directories?.size) return text.session.folders;
+      // Same outcomes as the host's own bar.
+      try {
+        const items = drafts.createDrafts(id, files, true);
+        if (
+          bar.keyboard.addFiles(
+            [],
+            items.map((item) => item.id),
+          )
+        )
+          return null;
+        drafts.releaseDraftAttachments(items);
+        return text.session.dropBlocked;
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
     },
     retryFileUpload: (key) => drafts.retryFileUpload(id, key),
   }));

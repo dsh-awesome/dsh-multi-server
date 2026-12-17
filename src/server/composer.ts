@@ -1,5 +1,5 @@
 import type { Socket } from 'node:net';
-import { messageLimit, type PromptPart, type RemoteCommand, type Selection } from '../shared';
+import { deadlines, messageLimit, type PromptPart, type RemoteCommand, type Selection } from '../shared';
 import type { Sessions } from './context';
 import { check } from './errors';
 
@@ -51,7 +51,7 @@ export async function composer(
   if (command.action === 'upload') {
     const { name, mediaType, size } = command;
     check(typeof name === 'string' && name.length <= 512 && !/[\\/\x00]/.test(name));
-    const input = { sessionId, name, data: bytes(socket, size), signal: AbortSignal.timeout(120000) };
+    const input = { sessionId, name, data: bytes(socket, size), signal: AbortSignal.timeout(deadlines.upload) };
     if (mediaType === undefined) return host.fileUploads.uploadStream(input);
     check(typeof mediaType === 'string' && mediaType.startsWith('image/'));
     return host.fileUploads.uploadImageStream({ ...input, mediaType });

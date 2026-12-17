@@ -133,6 +133,7 @@ export async function connectSession(
     throw e;
   }
   let seq = -1;
+  let status: Conversation['status'] | undefined;
   session.events = {
     async prepend({ beforeSeq }) {
       const { events, hasMore } = await call({ action: 'read', ...address, beforeSeq });
@@ -148,9 +149,12 @@ export async function connectSession(
   return {
     ref,
     sessionId,
-    update({ status, events, selection, hasMore }: Conversation) {
+    update({ status: next, events, selection, hasMore }: Conversation) {
       if (selection) session.projections.seed(selection);
-      session.handleRunning(status === 'running' || status === 'attention');
+      session.handleRunning(next === 'running' || next === 'attention');
+      // The sidebar shows running state and order, which change with the status, not with every event.
+      if (status !== undefined && next !== status) navigation.refresh();
+      status = next;
       const last = events.at(-1)?.seq ?? -1;
       if (last === seq) return;
       const overlap = events.findIndex((event) => event.seq === seq);
@@ -161,7 +165,6 @@ export async function connectSession(
           session.acceptEventChange({ type: 'append', entry: entry(event) });
       }
       seq = last;
-      navigation.refresh();
     },
     close() {
       dispose();

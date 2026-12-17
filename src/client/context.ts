@@ -1,10 +1,6 @@
 import type { ComponentType, ReactNode } from 'react';
 
-import type { ChatEvent, Model, Selection } from '../shared';
-
-import type { Transport } from './lib/gateway';
-
-type SettingsSlot = 'settings.section' | 'settings.section.icon';
+import type { ChatEvent, conversationSlot, Model, RpcReply, Selection } from '../shared';
 
 interface Entry {
   type: 'event';
@@ -39,7 +35,21 @@ export interface Reference {
 
 export interface PanelProps {
   SessionProvider: ComponentType<{ session: Reference; children: ReactNode }>;
-  renderSlot(name: 'dsh-multi-server.conversation', props: object): ReactNode;
+  renderSlot(name: typeof conversationSlot, props: object): ReactNode;
+}
+
+export interface RightbarProps {
+  SessionProvider: PanelProps['SessionProvider'];
+  renderSlot(name: 'rightbar.session', props: object): ReactNode;
+  width: number;
+  viewportWidth: number;
+  canShow: boolean;
+}
+
+export interface DirectoryFlowProps {
+  open: boolean;
+  onCancel(): void;
+  renderFactorySlot(name: 'directory.browser.dialog', props: object): ReactNode;
 }
 
 interface Draft {
@@ -51,6 +61,8 @@ export interface Bar {
   retryFileUpload(id: string): void;
 }
 
+export type Payload = { args: Record<string, unknown> };
+
 interface Source {
   name: string;
   trigger: string;
@@ -61,8 +73,25 @@ interface Source {
   matchEnter(...args: unknown[]): unknown;
 }
 
-export interface ClientContext extends Transport {
+export interface ClientContext {
+  locale: {
+    getSnapshot(): { active: string };
+    subscribe(notify: () => void): () => void;
+  };
   effect(work: () => () => void): void;
+  connection: {
+    rpc: { call(channel: string, endpoint: string, payload: Payload, signal: AbortSignal): Promise<RpcReply> };
+    openWebSocket(path: string): WebSocket;
+  };
+  remote: {
+    openRemoteStream(
+      endpoint: string,
+      payload: Payload,
+      signal: AbortSignal,
+      uplink?: AsyncIterable<unknown>,
+      ...options: unknown[]
+    ): AsyncIterable<unknown>;
+  };
   sidebarRight: {
     mounted: { set(id?: string): void; getSnapshot(): string | undefined; subscribe(fn: () => void): () => void };
   };
@@ -98,19 +127,20 @@ export interface ClientContext extends Transport {
     entries(name: 'main.conversation'): { component: ComponentType<{ renderSlot: () => ReactNode }> }[];
     entries<T = unknown, P = object>(name: string): { component: ComponentType<P>; inject: (sessionId: string) => T }[];
     inject(
-      slot: SettingsSlot | 'main' | 'dsh-multi-server.conversation' | 'sidebar.footer.action',
+      slot: 'main' | typeof conversationSlot | 'sidebar.footer.action' | 'sidebar.panellist' | 'plugins.bundle.config',
       register: () => unknown,
     ): void;
     register<P>(
       options:
-        | { name: SettingsSlot; id: string; order: number; label?: () => string }
+        | { name: 'sidebar.panellist'; id: string; order: number; label: () => string }
         | { name: 'sidebar.footer.action'; id: string; order: number }
+        | { name: 'plugins.bundle.config'; key: string }
         | {
             name: 'main';
             key: string;
-            children: { 'dsh-multi-server.conversation': { kind: 'single'; scope: 'session' } };
+            children?: Record<typeof conversationSlot, { kind: 'single'; scope: 'session' }>;
           }
-        | { name: 'dsh-multi-server.conversation' },
+        | { name: typeof conversationSlot },
       view: ComponentType<P>,
     ): unknown;
   };

@@ -1,10 +1,11 @@
 import type { Socket } from 'node:net';
-import type { RemoteCommand, Session, Workspace } from '../shared';
+import { deadlines, type RemoteCommand, type Session, type Workspace } from '../shared';
 import { allowedParts, composer, selection } from './composer';
 import type { Sessions, WorkspaceEntry } from './context';
 import { check } from './errors';
 import { invoke } from './connection/gateway';
 import { readSession } from './history';
+import { changePlugin, listPlugins } from './plugins';
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 
@@ -43,8 +44,15 @@ export function createSessionHandler(host: Sessions) {
   }
 
   return async (command: RemoteCommand, socket: Socket) => {
-    const signal = AbortSignal.timeout(18000);
+    const signal = AbortSignal.timeout(deadlines.remoteWork);
     check(command && typeof command === 'object');
+    if (command.action === 'plugins' || command.action === 'pluginChange') {
+      const manager = host.get('pluginManager');
+      check(manager, 'unavailable');
+      if (command.action === 'plugins') return listPlugins(manager);
+      socket.setTimeout(deadlines.pluginSocket);
+      return changePlugin(manager, command.change);
+    }
     if (command.action === 'catalog') return catalog(host, signal);
     if (command.action === 'directory') {
       check(command.path === undefined || typeof command.path === 'string');

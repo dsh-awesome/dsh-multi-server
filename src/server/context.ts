@@ -1,7 +1,15 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
-import type { Attachment, ChatEvent, Model, PromptPart, Composer, Selection, RemoteReply } from '../shared';
-import type { ToolContext } from './tools';
+import type {
+  Application,
+  Attachment,
+  ChatEvent,
+  Model,
+  PromptPart,
+  Composer,
+  Selection,
+  RemoteReply,
+} from '../shared';
 
 interface Grant {
   kind: 'grant';
@@ -34,7 +42,58 @@ export interface Upload {
   signal: AbortSignal;
 }
 
+interface Bundle {
+  name: string;
+  version?: string;
+  enabled: boolean;
+  installed: boolean;
+  optional: boolean;
+  removable: boolean;
+  readOnlyReason?: string;
+  error?: object;
+  update?: 'registry' | 'git';
+  // The host inlines the package icon as a data URL of at most 256 KiB.
+  meta?: { icon?: string };
+}
+
+export interface ChangeResult {
+  application: Application | 'failed' | 'cancelled';
+  error?: { code: string };
+  packageResult?: { kind?: string };
+}
+
+export interface PluginManager {
+  listBundles(): Promise<Bundle[]>;
+  setBundleEnabled(name: string, enabled: boolean): Promise<ChangeResult>;
+  installBundle(spec: string, options: { saveExact: boolean }): Promise<ChangeResult>;
+  removeBundle(name: string): Promise<ChangeResult>;
+  updateBundle(name: string, version: string): Promise<{ result: ChangeResult }>;
+}
+
+export interface Execution {
+  name: string;
+  arguments: unknown;
+  agent?: { id: string };
+  signal: AbortSignal;
+}
+
+type Decision = {
+  kind: 'allow' | 'deny' | 'cancel' | 'ask';
+  reason?: string;
+  displayReason?: { en: string; zh: string };
+};
+
+export interface ToolContext {
+  tools: { register(tool: object): () => void };
+  on(
+    event: 'tools/pre-execute',
+    listener: (exec: Execution, next: () => Promise<Decision>) => Promise<Decision>,
+    options: { prepend: boolean },
+  ): void;
+}
+
 export interface Sessions {
+  get(name: 'pluginManager'): PluginManager | undefined;
   connection: {
     browserPeer: object;
   };

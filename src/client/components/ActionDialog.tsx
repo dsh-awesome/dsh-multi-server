@@ -1,0 +1,82 @@
+import * as React from 'react';
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client';
+
+import type { ErrorCode } from '../../shared';
+import { text } from '../locale';
+import { Notice } from './Notice';
+
+interface Props {
+  title: string;
+  description?: string;
+  confirmLabel: string;
+  pending: boolean;
+  disabled?: boolean;
+  danger?: boolean;
+  error?: ErrorCode;
+  onConfirm(): void;
+  onCancel(): void;
+  className?: string;
+  children?: React.ReactNode;
+}
+
+export function ActionDialog({
+  title,
+  description,
+  confirmLabel,
+  pending,
+  disabled,
+  danger,
+  error,
+  onConfirm,
+  onCancel,
+  className = 'dialog-form',
+  children,
+}: Props) {
+  const form = React.useId();
+  const blocked = pending || disabled;
+  const hasFields = React.Children.toArray(children).length > 0;
+
+  return (
+    <Modal
+      open
+      className="dsh-multi-server-dialog"
+      contentClassName="dsh-multi-server-dialog-content"
+      title={title}
+      description={description}
+      closeLabel={text.common.close}
+      onClose={() => !pending && onCancel()}
+      backdropBlur={false}
+      footer={
+        <>
+          <Button variant="outline" data-modal-autofocus="" disabled={pending} onClick={onCancel}>
+            {text.common.cancel}
+          </Button>
+          <Button
+            type={hasFields ? 'submit' : 'button'}
+            form={hasFields ? form : undefined}
+            variant="primary"
+            className={danger ? 'dsh-multi-server-danger' : undefined}
+            disabled={blocked}
+            onClick={hasFields ? undefined : onConfirm}
+          >
+            {confirmLabel}
+          </Button>
+        </>
+      }
+    >
+      {(hasFields || error) && (
+        <form
+          id={form}
+          className={'dsh-multi-server ' + className}
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!blocked) onConfirm();
+          }}
+        >
+          {children}
+          {error && <Notice>{text.errors[error]}</Notice>}
+        </form>
+      )}
+    </Modal>
+  );
+}

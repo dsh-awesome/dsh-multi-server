@@ -5,12 +5,13 @@ import {
   IconFolderOpenOutlineRegular,
   Input,
   isMobileDevice,
-  Modal,
+  Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client';
 
 import { useAction } from '../hooks/use-request';
 import { text } from '../locale';
-import { Notice } from './Notice';
+import { ActionDialog } from './ActionDialog';
+import { Field } from './Field';
 
 interface Props {
   onConnect: () => void;
@@ -18,42 +19,37 @@ interface Props {
 }
 
 export function SshForm({ onConnect, onCancel }: Props) {
-  const formId = React.useId();
   const inputId = React.useId();
   const picker = React.useRef<HTMLInputElement>(null);
   const [address, setAddress] = React.useState('');
   const [fingerprint, setFingerprint] = React.useState('');
   const [password, setPassword] = React.useState('');
-  const [key, setKey] = React.useState<{ name: string; value: string }>();
-  const [invalidKey, setInvalidKey] = React.useState(false);
-  const { run, pending, error } = useAction();
+  const [selection, setSelection] = React.useState<{ name: string; value: string } | 'reading'>();
+  const { run, pending, error, clearError } = useAction();
   const secure = window.isSecureContext;
-  const canClear = !!key || invalidKey;
-  const fileAction = canClear ? text.sshClearKey : text.sshChooseKey;
-  const disabled = !secure || pending || !address.trim() || invalidKey;
+  const key = typeof selection === 'object' ? selection : undefined;
+  const busy = pending || selection === 'reading';
+  const canClear = !!key;
+  const fileAction = canClear ? text.ssh.clearKey : text.ssh.chooseKey;
+  const addressError = !fingerprint && error === 'sshAddress';
 
   function chooseKey() {
     if (!canClear) return picker.current?.click();
-    setKey(undefined);
-    setInvalidKey(false);
+    setSelection(undefined);
     setPassword('');
+    clearError();
   }
 
   async function selectKey(file?: File) {
     if (!file) return;
-    setInvalidKey(true);
-    setKey(undefined);
+    clearError();
     setPassword('');
-    if (!file.size || file.size > 65536) return;
-    const value = await file.text().catch(() => '');
-    if (!value.includes('PRIVATE KEY-----')) return;
-    setKey({ name: file.name, value });
-    setInvalidKey(false);
+    setSelection('reading');
+    // The server checks the key when connecting.
+    setSelection({ name: file.name, value: await file.text().catch(() => '') });
   }
 
-  async function connect(event: React.FormEvent) {
-    event.preventDefault();
-    if (disabled) return;
+  async function connect() {
     if (!fingerprint) {
       const result = await run<{ fingerprint: string }>({ action: 'sshFingerprint', address });
       if (result) setFingerprint(result.fingerprint);
@@ -64,90 +60,81 @@ export function SshForm({ onConnect, onCancel }: Props) {
   }
 
   return (
-    <Modal
-      open
-      title={fingerprint ? text.sshFingerprint : text.ssh}
-      closeLabel={text.close}
-      onClose={() => {
-        if (!pending) onCancel();
-      }}
-      backdropBlur={false}
-      footer={
-        <>
-          <Button variant="outline" disabled={pending} onClick={onCancel}>
-            {text.cancel}
-          </Button>
-          <Button form={formId} type="submit" variant="primary" disabled={disabled}>
-            {pending ? text.connecting : fingerprint ? text.sshTrust : text.connect}
-          </Button>
-        </>
-      }
+    <ActionDialog
+      title={fingerprint ? text.ssh.fingerprint : text.ssh.title}
+      confirmLabel={pending ? text.ssh.connecting : fingerprint ? text.ssh.trust : text.ssh.connect}
+      pending={pending}
+      disabled={busy || !secure || !address.trim()}
+      error={!secure ? 'sshSecure' : addressError ? undefined : error}
+      onConfirm={connect}
+      onCancel={onCancel}
     >
-      <form id={formId} className="dsh-multi-server connect" onSubmit={connect}>
-        {!fingerprint ? (
-          <label>
-            {text.address}
-            <Input
-              data-modal-autofocus=""
-              autoComplete="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              placeholder="deploy@example.com:22"
-              value={address}
-              disabled={pending || !secure}
-              onChange={(e) => setAddress(e.target.value)}
-            />
-          </label>
-        ) : (
-          <>
-            <div>
-              <h3>{address.trim()}</h3>
-              <code className="muted">{fingerprint}</code>
+      {!fingerprint ? (
+        <Field
+          initialFocus
+          label={text.ssh.address}
+          placeholder="deploy@example.com:22"
+          value={address}
+          disabled={pending || !secure}
+          error={addressError ? text.errors.sshAddress : undefined}
+          onChange={(value) => {
+            setAddress(value);
+            clearError();
+          }}
+        />
+      ) : (
+        <>
+          <div>
+            <h3>{address.trim()}</h3>
+            <code className="muted">{fingerprint}</code>
+          </div>
+          <div className="credential">
+            <div className="row">
+              <label htmlFor={inputId}>{key ? text.ssh.passphrase : text.ssh.password}</label>
+              {key && (
+                <Tooltip label={key.name} onlyWhenClipped side="top" portal>
+                  <span className="muted grow">{key.name}</span>
+                </Tooltip>
+              )}
             </div>
-            <div className="credential">
-              <div className="row">
-                <label htmlFor={inputId}>{key ? text.sshPassphrase : text.sshPassword}</label>
-                {key && (
-                  <span className="muted grow" title={key.name}>
-                    {key.name}
-                  </span>
-                )}
-              </div>
-              <div className="key-field">
-                <Input
-                  id={inputId}
-                  className="key-input"
-                  autoFocus={!isMobileDevice()}
-                  type="password"
-                  autoComplete="off"
-                  disabled={pending}
-                  placeholder={key ? text.sshOptional : text.sshDefaults}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
+            <div className="key-field">
+              <Input
+                id={inputId}
+                className="key-input"
+                autoFocus={!isMobileDevice()}
+                type="password"
+                autoComplete="off"
+                disabled={busy}
+                placeholder={key ? text.ssh.optional : text.ssh.defaults}
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  clearError();
+                }}
+              />
+              <Tooltip label={fileAction} portal>
                 <Button
                   type="button"
                   size="sm"
                   aria-label={fileAction}
                   icon={canClear ? <IconCloseOutlineRegular size={16} /> : <IconFolderOpenOutlineRegular size={16} />}
-                  disabled={pending}
+                  disabled={busy}
                   onClick={chooseKey}
                 />
-              </div>
-              <input
-                ref={picker}
-                hidden
-                type="file"
-                onChange={(event) => {
-                  void selectKey(event.target.files?.[0]);
-                  event.target.value = '';
-                }}
-              />
+              </Tooltip>
             </div>
-          </>
-        )}
-        <Notice error={!secure ? 'sshSecure' : invalidKey ? 'sshKey' : error} />
-      </form>
-    </Modal>
+            <input
+              ref={picker}
+              hidden
+              type="file"
+              onChange={(event) => {
+                void selectKey(event.target.files?.[0]);
+                event.target.value = '';
+              }}
+            />
+          </div>
+        </>
+      )}
+    </ActionDialog>
   );
 }

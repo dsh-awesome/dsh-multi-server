@@ -1,23 +1,6 @@
 import { streamPath, type BridgeCall, type RpcReply } from '../../shared';
-import type { ClientContext } from '../context';
+import type { ClientContext, Payload } from '../context';
 import { request } from './request';
-
-type Payload = { args: Record<string, unknown> };
-type OpenStream = (
-  endpoint: string,
-  payload: Payload,
-  signal: AbortSignal,
-  uplink?: AsyncIterable<unknown>,
-  ...options: unknown[]
-) => AsyncIterable<unknown>;
-
-export interface Transport {
-  connection: {
-    rpc: { call(channel: string, endpoint: string, payload: Payload, signal: AbortSignal): Promise<RpcReply> };
-    openWebSocket(path: string): WebSocket;
-  };
-  remote: { openRemoteStream: OpenStream };
-}
 
 type Route = { id: string; workspaceId: string; sessionId: string; signal: AbortSignal };
 

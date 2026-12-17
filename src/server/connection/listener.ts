@@ -3,7 +3,7 @@ import { createConnection, createServer, type Socket } from 'node:net';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import type { BridgeCall, RemoteCommand } from '../../shared';
+import { deadlines, release, type BridgeCall, type RemoteCommand } from '../../shared';
 import { check, errorCode } from '../errors';
 import { maxPayload, maxRequest, readFrame, socketName } from './protocol';
 
@@ -17,10 +17,11 @@ async function stale(path: string) {
   });
 }
 
-// The SSH server opens this socket as the authenticated OS user. Never listen on TCP.
+// The SSH server opens this socket as the authenticated OS user. A TCP port would be open to every local user.
 export async function listen(
   directory: string,
   id: string,
+  hasPlugins: () => boolean,
   stream: (command: BridgeCall, socket: Socket) => Promise<void>,
   execute: (command: RemoteCommand, stream: Socket) => Promise<unknown>,
 ) {
@@ -41,11 +42,11 @@ export async function listen(
   const server = createServer(async (socket) => {
     sockets.add(socket);
     socket.once('close', () => sockets.delete(socket));
-    socket.setTimeout(22000, () => socket.destroy());
+    socket.setTimeout(deadlines.remoteSocket, () => socket.destroy());
     try {
       const request = await readFrame(socket, maxRequest);
       if (request.action === 'hello') {
-        socket.end(JSON.stringify({ version: 1, id, name: hostname() }) + '\n');
+        socket.end(JSON.stringify({ version: 1, id, name: hostname(), plugins: hasPlugins(), release }) + '\n');
         return;
       }
       check(request.target === id, 'missing');
