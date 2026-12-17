@@ -10,11 +10,14 @@ import { apply } from '../dist/index.js';
 export async function host(t) {
   const base = mkdtempSync('/tmp/dsh-');
   const dir = base + '/profiles/web';
-  let api, dispose, grant, guard;
+  let api, grant, guard;
+  const disposers = [];
+  const dispose = () => disposers.splice(0).forEach((stop) => stop());
   const tools = new Map();
   const workspace = { id: 'workspace', title: 'Project', sessionIds: [] };
   const session = { prompts: [], running: false };
   const archivedSessionIds = [];
+  const directories = [];
   const text = (value) => ({ type: 'text', text: value });
   const record = (seq, type, data) => ({ event: { seq, time: seq * 1000, type, data } });
 
@@ -69,6 +72,7 @@ export async function host(t) {
       services.set(name, service);
     },
     profileContext: { dir },
+    webServer: { protocol: 'http:', host: '0.0.0.0', registerUpgrade: () => () => {} },
     credentials: {
       modifyRecord: async (_key, mutate) => {
         grant = (await mutate(grant)) ?? grant;
@@ -84,13 +88,16 @@ export async function host(t) {
       },
     },
     directoryPicker: { capability: () => ({ kind: 'browse' }) },
-    directoryPickerController: { list: async (path) => ({ path, entries: [], crumbs: [] }) },
+    directoryPickerController: {
+      list: async (path) => ({ path, entries: [], crumbs: [] }),
+      createDirectory: async (path, name) => (directories.push(path + '/' + name), path + '/' + name),
+    },
     workspaceController: { create: async ({ path }) => ({ workspace: { workspaceId: workspace.id, title: path } }) },
     typertGateway: { invokeRpc: async (endpoint, { args }) => ({ ok: true, value: { endpoint, args } }) },
     workspaceRegistry: { list: () => [workspace], archivedSessionIds },
     sessionController: controller,
     effect(callback) {
-      dispose = callback();
+      disposers.push(callback());
     },
     tools: {
       register(tool) {
@@ -104,7 +111,7 @@ export async function host(t) {
   };
 
   t.after(() => {
-    dispose?.();
+    dispose();
     rmSync(base, { recursive: true, force: true });
   });
   await apply(ctx);
@@ -135,14 +142,15 @@ export async function host(t) {
     session,
     workspace,
     archivedSessionIds,
+    directories,
+    web: ctx.webServer,
     get guard() {
       return guard;
     },
     tools,
     control,
     close() {
-      dispose?.();
-      dispose = undefined;
+      dispose();
     },
     async restart() {
       this.close();
@@ -190,6 +198,16 @@ export async function setup(t, local, remote) {
     client.on('openssh.streamlocal', (accept, reject, { socketPath }) => {
       if (sample.deny || !remote || String(socketPath) !== remote.socket) return reject();
       const upstream = createConnection(remote.socket);
+      upstream.once('connect', () => {
+        const stream = accept();
+        stream.on('error', () => upstream.destroy());
+        stream.on('close', () => upstream.destroy());
+        stream.pipe(upstream).pipe(stream);
+      });
+      upstream.on('error', () => reject());
+    });
+    client.on('tcpip', (accept, reject, { destIP, destPort }) => {
+      const upstream = createConnection(destPort, destIP);
       upstream.once('connect', () => {
         const stream = accept();
         stream.on('error', () => upstream.destroy());

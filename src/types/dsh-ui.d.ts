@@ -99,3 +99,8 @@ declare module '@deepseek-ai/dsh-client-ui-primitives/client' {
     now: number,
   ): { unit: 'now' | 'minutes' | 'hours' | 'days' | 'months' | 'years'; n: number };
 }
+
+// The host's Models settings plugin. Multi Server runs it again against a server's DSH.
+declare module '@deepseek-ai/dsh-client-ui-settings-models/client' {
+  export function apply(ctx: object, config: object): void;
+}

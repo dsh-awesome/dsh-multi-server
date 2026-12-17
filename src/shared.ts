@@ -115,6 +115,32 @@ export function validSettings(options: Omit<InstallOptions, 'version'>) {
   );
 }
 
+export interface Account {
+  signedIn: boolean;
+  attempt?: { phase: string; authorizeUrl?: string };
+  // The remote web server. Sign-in tunnels the browser callback to it over SSH.
+  callback?: { host: string; port: number };
+  // Read for a signed-in account when the query carries client metadata. A failed read is left out.
+  contact?: string;
+  balance?: { wallets: Wallet[]; bonus: Wallet[] };
+  links?: { usage: string; topUp: string };
+}
+
+// Platform keeps balances as decimal strings, such as 0.90 or 0E-16.
+export interface Wallet {
+  currency: 'CNY' | 'USD';
+  balance: string;
+}
+
+export function signingIn({ attempt }: Account) {
+  return !!attempt && ['initializing', 'waiting-browser', 'exchanging', 'committing'].includes(attempt.phase);
+}
+
+export interface AccountClient {
+  locale: string;
+  timezoneOffsetSeconds: number;
+}
+
 export type PluginChange = {
   kind: 'install' | 'enable' | 'disable' | 'remove' | 'update';
   name: string;
@@ -290,6 +316,7 @@ export interface Conversation {
 type RemoteQuery =
   | { action: 'catalog' }
   | { action: 'plugins' }
+  | { action: 'account'; client?: AccountClient }
   | { action: 'read'; workspaceId: string; sessionId: string; controls?: boolean; beforeSeq?: number };
 
 interface Address {
@@ -316,7 +343,11 @@ export type WorkspaceCommand =
 export type RemoteCommand =
   | WorkspaceCommand
   | { action: 'pluginChange'; change: PluginChange }
+  // The local server sets origin to its end of the SSH tunnel.
+  | { action: 'account'; change: 'signIn' | 'cancel' | 'signOut'; client: AccountClient; origin?: string }
   | (BridgeCall & { action: 'rpc' })
+  // A call from the host's Models settings, made against this server's DSH.
+  | { action: 'settings'; endpoint: string; args: Record<string, unknown> }
   | RemoteQuery
   | (Address & { action: 'open'; create: boolean })
   | (Address & { action: 'model'; selection: Model })
@@ -337,10 +368,12 @@ export type RemoteCommand =
 export interface RemoteReply {
   plugins: Plugin[];
   pluginChange: Application;
+  account: Account;
   directory: { path: string; entries: unknown[] } | null;
   mkdir: string;
   workspace: { id: string; title: string };
   rpc: RpcReply;
+  settings: RpcReply;
   catalog: Workspace[];
   read: Conversation;
   open: Composer;
@@ -409,6 +442,7 @@ const errors = [
   'incompatible',
   'protected',
   'unavailable',
+  'signIn',
 ] as const;
 export type ErrorCode = (typeof errors)[number];
 

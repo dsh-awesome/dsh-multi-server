@@ -61,7 +61,7 @@ export function RemoteDirectory({ server, navigation, flow }: Props) {
     return (
       <ActionDialog
         title={text.workspace.add}
-        description={address}
+        server={address}
         confirmLabel={text.workspace.add}
         pending={pending}
         disabled={!path.trim()}

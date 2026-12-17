@@ -3,11 +3,11 @@ import { IconHubOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/cli
 
 import { conversationSlot, name, serversPanel } from '../shared';
 import { DirectoryChoice } from './components/DirectoryChoice';
-import { PluginConfig } from './components/PluginConfig';
 import { RemoteWorkspaces } from './components/RemoteWorkspaces';
 import { Rightbar } from './components/Rightbar';
 import { RightbarSeat } from './components/RightbarSeat';
 import type { ClientContext, DirectoryFlowProps, PanelProps, RightbarProps } from './context';
+import { bindModels } from './lib/models';
 import { createNavigation } from './lib/navigation';
 import { wrapSlot } from './lib/slots';
 import { bindLocale, localized, text } from './locale';
@@ -28,10 +28,13 @@ export const inject = [
   'inputTriggers',
   'conversation',
   'fileUpload',
+  'settingsSchema',
+  'configForms',
 ];
 
 export function apply(ctx: ClientContext) {
   bindLocale(ctx.locale);
+  bindModels(ctx);
   const navigation = createNavigation(ctx);
   wrapSlot<RightbarProps>(ctx, 'rightbar', (Native) => (props) => (
     <Rightbar {...props} Native={Native} navigation={navigation} mounted={ctx.sidebarRight.mounted} />
@@ -75,14 +78,6 @@ export function apply(ctx: ClientContext) {
     ctx.slots.register(
       { name: 'sidebar.panellist', id: serversPanel, order: 20, label: () => text.title },
       ({ size }: { size: number }) => <IconHubOutlineRegular size={size} />,
-    ),
-  );
-  ctx.slots.inject('plugins.bundle.config', () =>
-    ctx.slots.register(
-      { name: 'plugins.bundle.config', key: '@dsh-awesome/' + name },
-      localized(({ view }: { view: 'page' | 'summary' }) =>
-        view === 'page' ? <PluginConfig open={() => ctx.layout.selectPanel(serversPanel)} /> : null,
-      ),
     ),
   );
 }

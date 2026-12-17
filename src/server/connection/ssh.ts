@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { createServer, type Server } from 'node:net';
 import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -153,4 +154,20 @@ export function execute(client: Client, command: string, signal: AbortSignal, in
       });
     },
   );
+}
+
+// Listens on a local loopback port and forwards each connection to host:port on the SSH server.
+export function tunnel(client: Client, { host, port }: { host: string; port: number }) {
+  const server = createServer((socket) => {
+    client.forwardOut('127.0.0.1', 0, host, port, (error, channel) => {
+      if (error) return socket.destroy();
+      socket.pipe(channel).pipe(socket);
+      socket.on('error', () => channel.close()).on('close', () => channel.close());
+      channel.on('close', () => socket.destroy());
+    });
+  });
+  server.unref();
+  return new Promise<Server>((resolve, reject) => {
+    server.once('error', reject).listen(0, '127.0.0.1', () => resolve(server));
+  });
 }

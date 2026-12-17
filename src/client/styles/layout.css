@@ -55,17 +55,6 @@ html[data-platform='darwin'] .dsh-multi-server .page-head {
   padding-top: calc(28px + var(--dsh-frame-top-clearance, 0px));
 }
 
-.dsh-multi-server.plugin-config {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.dsh-multi-server.plugin-config p {
-  color: var(--dsw-alias-label-secondary);
-}
-
 .dsh-multi-server .empty {
   flex: 1;
   display: grid;
@@ -235,6 +224,140 @@ html[data-platform='darwin'] .dsh-multi-server .page-head {
   white-space: nowrap;
   text-overflow: ellipsis;
   text-align: end;
+}
+
+/* The server a dialog acts on, as in Caddy Manager. */
+.dsh-multi-server .source {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xxs-12);
+}
+
+.dsh-multi-server .source > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Provider cards follow the host's Models settings. */
+.dsh-multi-server.providers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+/* The host's Models settings get about the width they have on the Settings page. */
+.dsh-multi-server-dialog.dsh-multi-server-models {
+  width: min(640px, 100%);
+}
+
+/* The dialog title already names the section, and its intro adds nothing here. The host builds the classes as
+   <hash>_sectionHeader, <hash>_title and <hash>_intro; the last two stand alone while the section loads. */
+.dsh-multi-server .models-section [class$='_sectionHeader'],
+.dsh-multi-server .models-section h2[class$='_title'],
+.dsh-multi-server .models-section p[class$='_intro'] {
+  display: none;
+}
+
+.dsh-multi-server .provider {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 12px 14px;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-settings-card-fill);
+}
+
+.dsh-multi-server .provider-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+}
+
+/* The name and status wrap together, so the button stays on the right. */
+.dsh-multi-server .provider-identity {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
+}
+
+.dsh-multi-server .provider-head h3 {
+  font: var(--dsw-font-s-14);
+  font-weight: 500;
+}
+
+.dsh-multi-server .provider-head > button {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.dsh-multi-server .provider-status {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xs-13);
+  overflow-wrap: anywhere;
+}
+
+.dsh-multi-server .provider-status[data-state='done'] {
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.dsh-multi-server .provider-status[data-state='error'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dsh-multi-server .wallet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+}
+
+.dsh-multi-server .wallet dd {
+  margin: 0;
+}
+
+.dsh-multi-server .wallet > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+  padding: 8px 0;
+  font: var(--dsw-font-xs-13);
+}
+
+.dsh-multi-server .wallet > div + div {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.dsh-multi-server .wallet > :first-child {
+  padding-top: 0;
+}
+
+.dsh-multi-server .wallet > :last-child {
+  padding-bottom: 0;
+}
+
+.dsh-multi-server .wallet .amount {
+  font-size: 18px;
+  line-height: 28px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-multi-server .wallet .links {
+  display: flex;
+  gap: 8px;
 }
 
 .dsh-multi-server .key-field {
@@ -566,11 +689,8 @@ html[data-platform='darwin'] .dsh-multi-server .page-head {
   }
 }
 
-.dsh-multi-server .dsh-row {
-  flex-wrap: nowrap;
-}
-
 .dsh-multi-server .dsh-status {
+  flex: 1 0 auto;
   display: flex;
   align-items: center;
   gap: 8px;

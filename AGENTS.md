@@ -7,8 +7,9 @@
 通过 SSH 查看服务器状态、执行命令、安装 DSH 并管理远程插件和会话。适用于 DSH Desktop 和 DSH Web。
 
 - **包名**：`@dsh-awesome/dsh-multi-server`。
-- **slot**：`sidebar.panellist` 与 `main`（侧边栏的“多机管理”入口和服务器管理页，键为 `shared.ts` 的 `serversPanel`）、`main`（键为 `name`，远程会话页）、`plugins.bundle.config`（插件页里打开服务器管理页的按钮）、`sidebar.footer.action`，以及本插件在远程会话页下声明的子 slot `dsh-multi-server.conversation`（作用域为会话，名称为 `shared.ts` 的 `conversationSlot`）。子 slot 名是对外约定，改名要同时检查依赖它的代码。`sidebar.footer.action` 的注册不画自己的按钮：展开态下 `RemoteWorkspaces` 找到宿主工作区树（`[data-sidebar-list-area]` 里的 `[role="tree"]`），把远程工作区分组 portal 进去，并借用宿主 `WorkspaceBrowser`、`Rows` 的 CSS module 类名（`RemoteWorkspaces.tsx` 的 `workspaceStyles`）；收起态什么都不渲染。这依赖宿主侧边栏的 DOM 和类名，升级 DSH 时核对。
+- **slot**：`sidebar.panellist` 与 `main`（侧边栏的“多机管理”入口和服务器管理页，键为 `shared.ts` 的 `serversPanel`）、`main`（键为 `name`，远程会话页）、`sidebar.footer.action`，以及本插件在远程会话页下声明的子 slot `dsh-multi-server.conversation`（作用域为会话，名称为 `shared.ts` 的 `conversationSlot`）。子 slot 名是对外约定，改名要同时检查依赖它的代码。`sidebar.footer.action` 的注册不画自己的按钮：展开态下 `RemoteWorkspaces` 找到宿主工作区树（`[data-sidebar-list-area]` 里的 `[role="tree"]`），把远程工作区分组 portal 进去，并借用宿主 `WorkspaceBrowser`、`Rows` 的 CSS module 类名（`RemoteWorkspaces.tsx` 的 `workspaceStyles`）；收起态什么都不渲染。这依赖宿主侧边栏的 DOM 和类名，升级 DSH 时核对。
 - **包装的宿主 slot**：`lib/slots.ts` 的 `wrapSlot` 替换 `rightbar`、`rightbar.session` 和 `sidebar.workspaces.directoryFlow` 的组件，`lib/composer.ts` 的 `provide` 只为远程会话替换 `conversation.composer.bar` 和 `conversation.input.permission` 的 `inject`。两者都保留原注册并在释放时还原，依赖宿主这些 slot 的形状，升级 DSH 时逐个核对。
+- **宿主的模型设置**：服务器的“模型”对话框里，账号卡片下面是宿主自己的 Models 设置（`@deepseek-ai/dsh-client-ui-settings-models/client`，写在 `dsh.client.external`）。`lib/models.ts` 每次打开对话框都用一个替身 context 再调用一次它的 `apply`，截下 `settings.section` 的注册来渲染：`remote` 只有它用到的 9 个端点，经 `settings` 命令转到服务器 DSH 的同名端点（服务端白名单是 `gateway.ts` 的 `settingsCalls`），`configForms.describe()` 换成读服务器设置的镜像，写成功后由本插件补发 `settings/document-updated`、`credentials/record-updated`。交给它的 `useSnapshot` 看到的状态去掉了宿主的 DeepSeek 账号行（上面的账号卡片代替它），并多一行看不见、始终可用的提供商：宿主在没有可用提供商时会把提供商直接展开成编辑表单，这里要求所有提供商都是带“编辑”的一行。这依赖宿主这个 `apply` 用到的 context 成员、各端点的参数顺序（`lib/models.ts` 的 `methods`）、`needsSetup` 只看“是否有可用提供商”这一点，以及标题区和说明的类名后缀 `_sectionHeader`、`_title`、`_intro`（CSS 把它们藏起来），升级 DSH 时逐个核对。
 - **路由**：`/api/dsh-multi-server`（JSON）、`/api/dsh-multi-server/upload`（流式上传会话附件，参数在查询串）和 `/api/dsh-multi-server/stream`（WebSocket，仅在有 Web 服务时注册）。两个 `POST` 路由必须带 `X-DSH-Multi-Server: 1` 和对应的 `Content-Type`。
 - **捆绑依赖**：`ssh2` 和 `ws`（连同 `asn1`、`bcrypt-pbkdf`、`safer-buffer`、`tweetnacl`），许可证由构建脚本汇总进 `dist/THIRD-PARTY-NOTICES.txt`。`src/server/connection/install.ts` 远程安装本插件时按清单发送 `dist` 文件，清单包含这个文件，改动构建产物时同步清单和测试。
 - **SSH 安全**：首次连接必须由用户核对服务器指纹（SHA256），之后指纹变化时拒绝连接（`sshHostKey`）。密码和私钥不写日志、不回传客户端、不写入插件设置以外的位置。智能体发起的远程命令（`multi_server_ssh`、`multi_server_dispatch` 工具）执行前须经用户确认。
@@ -82,7 +83,7 @@ test/*.test.mjs
 - `.prettierrc`、`.prettierignore`、`.gitignore`、`tsconfig.json`、`scripts/build.mjs` 是统一的工程基线，不在本仓库单独修改。
 - `package.json` 固定 `"private": true`、`"type": "module"`、`"main": "./dist/index.js"`；`exports` 导出 `.`、`./client`、`./cordis.patch.yml`、`./locale/*.json`、`./package.json`；`files` 至少包含 `dist`、`icon.png`、`locale`、`cordis.patch.yml`。基础脚本为 `build`（`tsc --noEmit && node scripts/build.mjs`）、`check`（`npm run build && prettier --check . && npm test`）、`test`（`node --test test/*.test.mjs`）、`prepack`（`npm run build`）。确实需要额外的脚本或文件时，在“本插件”一节说明原因。
 - 构建只读取 `src/client/styles/layout.css` 一个样式文件，服务端可以用文本方式导入 `.css` 和 `.py`，客户端可以导入 `.png`。
-- `package.json` 的 `description` 与 `locale/en.json` 的 `meta.description` 完全相同。`dsh.client.inject` 列出客户端实际用到的宿主包，不多也不少。
+- `package.json` 的 `description` 与 `locale/en.json` 的 `meta.description` 完全相同。`dsh.client.inject` 列出客户端实际用到的宿主包，不多也不少。`dsh.client.external` 列出 primitives 之外要直接 `import` 的宿主客户端模块（写 `<包名>/client`），共用的 `scripts/build.mjs` 会把它们留在 bundle 之外，运行时由 DSH 的模块表提供；同一个包也要写进 `dsh.client.inject`。
 - 依赖全部放在 `devDependencies`，锁定确切版本。当前基线：`typescript 5.9.3`、`esbuild 0.28.1`、`prettier 3.7.4`、`@types/node 24.13.2`、`@types/react 19.2.17`，不在本仓库单独升级。
 - 运行时不依赖 `node_modules`，一切打进 `dist`。构建脚本根据 esbuild 的 metafile 找出所有打进来的包（包括间接依赖），把它们的许可证汇总到 `dist/THIRD-PARTY-NOTICES.txt`，缺少许可证文件时构建失败。需要单独分发 `dist` 文件的地方（例如远程安装）要带上这个文件。
 - 构建产物 `dist/`、打包产物 `artifacts/` 不提交。
@@ -157,7 +158,7 @@ test/*.test.mjs
 - `main` 页面：内容列最宽 960px 居中，左右内边距 `clamp(24px, 4vw, 48px)`（窄于 768px 时 20px），底部 48px。页头顶部 28px，macOS 再加 `var(--dsh-frame-top-clearance, 0px)`，页头带 `data-window-drag`。标题 `<h1>` 用 `--dsw-font-l-20`，说明文字 13/20 次要色。列表行无边框，悬停底色向两侧各伸出 8px（`margin: 0 -8px` 加 `padding-inline: 8px`），让行内容与标题对齐。
 - `settings.section`：宿主不画分区标题，插件自己渲染 `<h2>`（18/28/500）。注册时带 `order`（大于 25）和 `settings.section.icon`（Medium 16）。分组间距 24–28px，行 `padding: 16px 0`，行之间用 0.5px 分隔线；行内操作用 `Button variant="outline" size="sm"`。
 - `sidebar.panellist`：只注册图标和 `label`（取自 `locale.ts`），按钮和选中态由侧边栏绘制。`id` 与打开的 `main` 页面的键相同，`order` 排在宿主的“插件”（0）和“自动化任务”（10）之后；图标组件按传入的 `size` 渲染 Regular 图标。入口已经放在别处（如页脚摘要）时不再注册。
-- 插件页配置：只注册 `settings.section` 时，插件页会重复显示标题。需要在插件页显示配置时，同时注册 `plugins.bundle.config`（`key` 为包名，props `{ view: 'page' | 'summary' }`），并在 `dsh.client.inject` 中加入 `@deepseek-ai/dsh-client-ui-plugin-manager`。入口是侧边栏面板的插件，`page` 视图给一行说明和 outline 小按钮“打开”，调用 `ctx.layout.selectPanel(<面板 id>)`；`summary` 视图返回 `null`。
+- 插件页配置：只注册 `settings.section` 时，插件页会重复显示标题。需要在插件页显示配置时，同时注册 `plugins.bundle.config`（`key` 为包名，props `{ view: 'page' | 'summary' }`），并在 `dsh.client.inject` 中加入 `@deepseek-ai/dsh-client-ui-plugin-manager`。入口是侧边栏面板的插件不注册 `plugins.bundle.config`：插件页不放“在侧边栏中打开”之类的说明或跳转按钮，入口只留在侧边栏。
 - 状态：加载中用骨架或居中的 `StateDot`，容器带 `role="status"` 和 `aria-label`；后台刷新不闪加载态。错误提示块为警告图标、`<p role="alert">` 加 outline 小按钮“重试”。破坏性或不可撤销的操作一律用 `Modal` 确认，取消按钮带 `data-modal-autofocus`，操作进行中不能关闭弹窗。
 
 ### 文案

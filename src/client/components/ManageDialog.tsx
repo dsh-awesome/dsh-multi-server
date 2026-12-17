@@ -49,12 +49,13 @@ export function ManageDialog({ server, data, intent, close, refresh }: Props) {
       ? text.plugins.consequence[kind](address)
       : kind === 'updateBridge'
         ? text.dsh.update(address, release)
-        : address;
+        : undefined;
 
   return (
     <ActionDialog
       title={title}
       description={description}
+      server={description ? undefined : address}
       confirmLabel={label}
       danger={kind === 'remove'}
       pending={pending}

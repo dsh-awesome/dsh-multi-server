@@ -53,7 +53,7 @@ export function DshSettingsDialog({ server, editing, busy, close, refresh }: Pro
     <ActionDialog
       className="dsh-settings"
       title={editing ? text.dsh.title : text.actions.installDsh.label}
-      description={shortAddress(server.address)}
+      server={shortAddress(server.address)}
       confirmLabel={config.error ? text.common.retry : editing ? text.dsh.save : text.dsh.deploy}
       pending={action.pending}
       disabled={!config.error && disabled}

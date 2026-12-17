@@ -21,6 +21,18 @@ const calls = new Set([
   'terminal/handBack',
 ]);
 const streams = new Set(['workspaceFiles/changes', 'terminal/attach', 'terminal/retain', 'terminal/watch']);
+// What the host's Models settings reads and writes.
+const settingsCalls = new Set([
+  'settings/describe',
+  'settings/mutate',
+  'credentials/describe',
+  'credentials/set',
+  'credentials/unset',
+  'llm/listProviders',
+  'llm/listConfigurableProviders',
+  'llm/discoverModels',
+  'models/catalog',
+]);
 
 export function streamCommand({ workspaceId, sessionId, endpoint, args }: BridgeCall): BridgeCall {
   check(streams.has(endpoint) && typeof sessionId === 'string' && typeof workspaceId === 'string');
@@ -42,6 +54,11 @@ function payload({ endpoint, sessionId, args }: BridgeCall) {
 export function invoke(host: Sessions, command: BridgeCall, signal: AbortSignal) {
   check(calls.has(command.endpoint));
   return host.typertGateway.invokeRpc(command.endpoint, payload(command), signal, host.connection.browserPeer);
+}
+
+export function settings(host: Sessions, { endpoint, args }: { endpoint: string; args: unknown }, signal: AbortSignal) {
+  check(settingsCalls.has(endpoint) && args && typeof args === 'object' && !Array.isArray(args));
+  return host.typertGateway.invokeRpc(endpoint, { args }, signal, host.connection.browserPeer);
 }
 
 async function* input(socket: Socket) {

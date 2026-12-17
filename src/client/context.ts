@@ -77,7 +77,10 @@ export interface ClientContext {
   locale: {
     getSnapshot(): { active: string };
     subscribe(notify: () => void): () => void;
+    bind(ns: string): unknown;
   };
+  settingsSchema: unknown;
+  configForms: { get(ns: string): unknown };
   effect(work: () => () => void): void;
   connection: {
     rpc: { call(channel: string, endpoint: string, payload: Payload, signal: AbortSignal): Promise<RpcReply> };
@@ -127,14 +130,13 @@ export interface ClientContext {
     entries(name: 'main.conversation'): { component: ComponentType<{ renderSlot: () => ReactNode }> }[];
     entries<T = unknown, P = object>(name: string): { component: ComponentType<P>; inject: (sessionId: string) => T }[];
     inject(
-      slot: 'main' | typeof conversationSlot | 'sidebar.footer.action' | 'sidebar.panellist' | 'plugins.bundle.config',
+      slot: 'main' | typeof conversationSlot | 'sidebar.footer.action' | 'sidebar.panellist',
       register: () => unknown,
     ): void;
     register<P>(
       options:
         | { name: 'sidebar.panellist'; id: string; order: number; label: () => string }
         | { name: 'sidebar.footer.action'; id: string; order: number }
-        | { name: 'plugins.bundle.config'; key: string }
         | {
             name: 'main';
             key: string;

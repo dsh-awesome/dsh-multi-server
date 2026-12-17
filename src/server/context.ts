@@ -20,6 +20,30 @@ export interface Credentials {
   modifyRecord(key: string, mutate: (previous?: Grant) => Promise<Grant | undefined>): Promise<Grant>;
 }
 
+interface AccountView {
+  status: 'signed-out' | 'credential-stored';
+  attempt: { id: string; phase: string; authorizeUrl?: string } | null;
+  links: { usageUrl: string; topUpUrl: string };
+}
+
+type Detail<T> = { status: 'ready'; value: T } | { status: 'failed' } | null;
+type Wallets = { currency: 'CNY' | 'USD'; balance: string }[];
+
+interface AccountClientMetadata {
+  version: string;
+  locale: string;
+  timezoneOffsetSeconds: number;
+}
+
+export interface DeepSeekAccount {
+  getState(): Promise<AccountView>;
+  startSignIn(client: AccountClientMetadata, callbackOrigin: string, loginSource: 'web'): Promise<AccountView>;
+  cancelSignIn(attemptId: string): Promise<AccountView>;
+  signOut(client: AccountClientMetadata): Promise<AccountView>;
+  getProfile(client: AccountClientMetadata): Promise<Detail<{ contact: string | null }>>;
+  getBalance(client: AccountClientMetadata): Promise<(Detail<Wallets> & { bonusWallets?: Wallets }) | null>;
+}
+
 export interface WorkspaceEntry {
   id: string;
   title: string;
@@ -94,6 +118,8 @@ export interface ToolContext {
 
 export interface Sessions {
   get(name: 'pluginManager'): PluginManager | undefined;
+  get(name: 'deepseekAccount'): DeepSeekAccount | undefined;
+  webServer?: { protocol: 'http:' | 'https:'; host: string; port?: number };
   connection: {
     browserPeer: object;
   };
@@ -175,10 +201,10 @@ export interface HostContext extends Sessions, ToolContext {
     name: 'dshMultiServer',
     value: { list(): { id: string; address: string }[]; exec: import('./manager').Manager['exec'] },
   ): void;
-  credentials: Credentials;
   profileContext: { dir: string };
+  credentials: Credentials;
   effect(register: () => () => void): void;
-  webServer: {
+  webServer: NonNullable<Sessions['webServer']> & {
     registerUpgrade(route: {
       path: string;
       auth: 'required';

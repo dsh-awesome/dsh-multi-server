@@ -5,11 +5,31 @@ import { check, ServerError } from '../errors';
 
 export function maxPayload(action?: string) {
   // DSH accepts images up to 50 MiB. Only image reads need room for base64.
-  return (action === 'image' ? 68 : action === 'rpc' ? 24 : 1) * 1024 * 1024;
+  return (action === 'image' ? 68 : action === 'rpc' || action === 'settings' ? 24 : 1) * 1024 * 1024;
 }
 export const maxRequest = 128 * 1024;
 
 export const socketName = '.dsh-multi-server/control.sock';
+
+// The page opens these links, so only an HTTPS page is accepted.
+function page(value: unknown) {
+  return typeof value === 'string' && value.length <= 4096 && value.startsWith('https://');
+}
+
+function wallets(value: unknown) {
+  return (
+    Array.isArray(value) &&
+    value.length <= 8 &&
+    value.every(
+      (wallet) =>
+        record(wallet) &&
+        (wallet.currency === 'CNY' || wallet.currency === 'USD') &&
+        typeof wallet.balance === 'string' &&
+        /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(wallet.balance) &&
+        wallet.balance.length <= 64,
+    )
+  );
+}
 
 // Each forwarded stream carries a single newline-delimited request and reply.
 export function readFrame(stream: Duplex, limit: number) {
@@ -109,6 +129,25 @@ export function validReply<A extends keyof RemoteReply>(action: A, value: unknow
       );
     case 'pluginChange':
       return value === 'applied' || value === 'restart-required' || value === 'overridden';
+    case 'account':
+      return (
+        record(value) &&
+        typeof value.signedIn === 'boolean' &&
+        (value.attempt === undefined ||
+          (record(value.attempt) &&
+            typeof value.attempt.phase === 'string' &&
+            (value.attempt.authorizeUrl === undefined || page(value.attempt.authorizeUrl)))) &&
+        (value.callback === undefined ||
+          (record(value.callback) &&
+            typeof value.callback.host === 'string' &&
+            Number.isInteger(value.callback.port) &&
+            Number(value.callback.port) > 0 &&
+            Number(value.callback.port) < 65536)) &&
+        (value.contact === undefined || (typeof value.contact === 'string' && value.contact.length <= 256)) &&
+        (value.balance === undefined ||
+          (record(value.balance) && wallets(value.balance.wallets) && wallets(value.balance.bonus))) &&
+        (value.links === undefined || (record(value.links) && page(value.links.usage) && page(value.links.topUp)))
+      );
     case 'directory':
       return (
         value === null ||
@@ -119,6 +158,7 @@ export function validReply<A extends keyof RemoteReply>(action: A, value: unknow
     case 'workspace':
       return named(value);
     case 'rpc':
+    case 'settings':
       return record(value) && typeof value.ok === 'boolean';
     case 'catalog':
       return Array.isArray(value) && value.every(validWorkspace);

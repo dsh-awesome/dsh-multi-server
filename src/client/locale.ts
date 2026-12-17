@@ -26,11 +26,6 @@ const zh = {
 
   common: zhCommon,
 
-  panel: {
-    hint: '在侧边栏的“多机管理”中连接和管理服务器',
-    open: '打开',
-  },
-
   ssh: {
     title: '通过 SSH 连接',
     empty: '尚未添加 SSH 服务器',
@@ -82,6 +77,31 @@ const zh = {
     invalidDomain: '请输入完整域名，不含协议、端口或路径',
     enableHttps: '启用 HTTPS',
     closeDomain: '保存后将关闭原域名访问',
+  },
+
+  models: {
+    title: '模型',
+  },
+
+  account: {
+    title: 'DeepSeek 账号',
+    signedIn: '已登录',
+    signedOut: '尚未登录',
+    signIn: '登录',
+    signOut: '退出登录',
+    initializing: '正在发起登录…',
+    waiting: '请在浏览器中继续',
+    open: '打开浏览器',
+    failed: '登录未完成，请重试',
+    contact: '账号',
+    balance: '充值余额',
+    bonus: '赠金余额',
+    unavailable: '暂不可用',
+    more: '更多',
+    usage: '查询用量',
+    topUp: '充值',
+    confirmSignOut: '退出登录？',
+    signOutHint: (address: string) => `${address} 上的 DSH 将退出 DeepSeek 账号，不会丢失任何数据。`,
   },
 
   plugins: {
@@ -213,6 +233,7 @@ const zh = {
     incompatible: '插件与远程 DSH 版本不兼容',
     protected: '此插件受保护或不支持这项操作',
     unavailable: '无法管理插件，请检查服务器上的插件管理器',
+    signIn: '远程设备的 DSH 不支持浏览器登录，请改用 API 密钥',
   } satisfies Record<ErrorCode, string>,
 };
 
@@ -230,11 +251,6 @@ const en: typeof zh = {
   title: enMeta.title,
 
   common: enCommon,
-
-  panel: {
-    hint: 'Connect and manage servers from Multi Server in the sidebar',
-    open: 'Open',
-  },
 
   ssh: {
     title: 'Connect via SSH',
@@ -288,6 +304,31 @@ const en: typeof zh = {
     invalidDomain: 'Enter a full domain without a scheme, port or path.',
     enableHttps: 'Enable HTTPS',
     closeDomain: 'Saving will disable access through the current domain.',
+  },
+
+  models: {
+    title: 'Models',
+  },
+
+  account: {
+    title: 'DeepSeek Account',
+    signedIn: 'Signed in',
+    signedOut: 'Not signed in',
+    signIn: 'Sign in',
+    signOut: 'Sign out',
+    initializing: 'Starting sign in…',
+    waiting: 'Continue in your browser',
+    open: 'Open browser',
+    failed: 'Sign in did not complete. Try again.',
+    contact: 'Account',
+    balance: 'Topped-up balance',
+    bonus: 'Granted balance',
+    unavailable: 'Unavailable',
+    more: 'More',
+    usage: 'View usage',
+    topUp: 'Top up',
+    confirmSignOut: 'Sign out?',
+    signOutHint: (address) => `DSH on ${address} will sign out of DeepSeek. No data is deleted.`,
   },
 
   plugins: {
@@ -429,6 +470,7 @@ const en: typeof zh = {
     incompatible: 'This plugin is incompatible with the remote DSH version.',
     protected: 'This plugin is protected or the action is unavailable.',
     unavailable: 'Could not manage plugins. Check the plugin manager on the server.',
+    signIn: 'The DSH on this device cannot sign in through a browser. Use an API key instead.',
   },
 };
 

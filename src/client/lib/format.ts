@@ -1,3 +1,4 @@
+import type { Wallet } from '../../shared';
 import { text } from '../locale';
 
 const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
@@ -24,6 +25,19 @@ export function bytes(value: number, compact = false) {
 
 export function rate(value: number | undefined, compact = false) {
   return value === undefined ? placeholder : bytes(value, compact) + '/s';
+}
+
+// Platform's display rule: two decimals rounded down, and <¥0.01 for a positive amount under a cent.
+export function balance({ currency, balance }: Wallet) {
+  const symbol = currency === 'CNY' ? '¥' : '$';
+  const value = Number(balance);
+  if (value === 0) return symbol + '0.00';
+  if (Math.abs(value) < 0.01) return (value < 0 ? '-' : '<') + symbol + '0.01';
+  // Six digits first, so 0.29 is not cut down to 0.28.
+  const [whole, fraction] = Math.abs(value).toFixed(6).split('.');
+  const amount =
+    symbol + Number(whole).toLocaleString(document.documentElement.lang || undefined) + '.' + fraction.slice(0, 2);
+  return value < 0 ? '-' + amount : amount;
 }
 
 export function percent(value: number) {

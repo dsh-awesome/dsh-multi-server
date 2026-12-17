@@ -5,6 +5,7 @@ import { canConfigure, changesDsh, setupFor, type Server, type Setup, type Snaps
 import { text } from '../locale';
 import { DshSettingsDialog } from './DshSettingsDialog';
 import { ManageDialog } from './ManageDialog';
+import { ModelsDialog } from './ModelsDialog';
 
 interface Props {
   server: Server;
@@ -14,7 +15,7 @@ interface Props {
 
 export function DshPanel(props: Props) {
   const { server, data, refresh } = props;
-  const [intent, choose] = React.useState<Setup | 'configureDsh'>();
+  const [intent, choose] = React.useState<Setup | 'configureDsh' | 'models'>();
   const { dsh, job } = data;
   const busy = job?.state === 'running';
   const progress = job && busy && changesDsh(job) ? job.kind : undefined;
@@ -26,6 +27,11 @@ export function DshPanel(props: Props) {
           <StateDot state={progress ? 'ongoing' : dsh === 'ready' ? 'done' : 'idle'} />
           <h3>{progress ? text.actions[progress].running : text.dsh.status[dsh]}</h3>
         </div>
+        {dsh === 'ready' && !setup && (
+          <Button size="sm" variant="outline" onClick={() => choose('models')}>
+            {text.models.title}
+          </Button>
+        )}
         {canConfigure(data) && (
           <Button size="sm" variant="outline" disabled={busy} onClick={() => choose('configureDsh')}>
             {text.actions.configureDsh.label}
@@ -38,7 +44,9 @@ export function DshPanel(props: Props) {
         )}
       </div>
       {intent &&
-        (intent === 'installDsh' || intent === 'configureDsh' ? (
+        (intent === 'models' ? (
+          <ModelsDialog server={server} close={() => choose(undefined)} />
+        ) : intent === 'installDsh' || intent === 'configureDsh' ? (
           <DshSettingsDialog
             server={server}
             editing={intent === 'configureDsh'}

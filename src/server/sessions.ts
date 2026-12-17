@@ -1,9 +1,17 @@
 import type { Socket } from 'node:net';
-import { deadlines, type RemoteCommand, type Session, type Workspace } from '../shared';
+import {
+  deadlines,
+  signingIn,
+  type Account,
+  type AccountClient,
+  type RemoteCommand,
+  type Session,
+  type Workspace,
+} from '../shared';
 import { allowedParts, composer, selection } from './composer';
 import type { Sessions, WorkspaceEntry } from './context';
 import { check } from './errors';
-import { invoke } from './connection/gateway';
+import { invoke, settings } from './connection/gateway';
 import { readSession } from './history';
 import { changePlugin, listPlugins } from './plugins';
 
@@ -30,6 +38,44 @@ async function catalog({ workspaceRegistry, sessionController }: Sessions, signa
   }));
 }
 
+// Platform requests carry the client's language and time zone, and the DSH version.
+async function clientOf(host: Sessions, { locale, timezoneOffsetSeconds }: Partial<AccountClient>) {
+  check(typeof locale === 'string' && locale.length <= 35 && Number.isSafeInteger(timezoneOffsetSeconds));
+  // DSH packages share one version.
+  const bundles = await host.get('pluginManager')?.listBundles();
+  const version = bundles?.find((b) => b.name === '@deepseek-ai/dsh-plugin-manager')?.version;
+  check(version, 'signIn');
+  return { version, locale, timezoneOffsetSeconds: timezoneOffsetSeconds! };
+}
+
+async function account(host: Sessions, command: Extract<RemoteCommand, { action: 'account' }>): Promise<Account> {
+  const service = host.get('deepseekAccount');
+  check(service, 'signIn');
+  let view = await service.getState();
+  if ('change' in command) {
+    const client = await clientOf(host, command.client ?? {});
+    if (command.change === 'signIn') view = await service.startSignIn(client, String(command.origin), 'web');
+    else if (command.change === 'signOut') view = await service.signOut(client);
+    else if (view.attempt) view = await service.cancelSignIn(view.attempt.id);
+  }
+  const { attempt } = view;
+  const web = host.webServer;
+  // A wildcard bind is reachable on loopback from the SSH server.
+  const address = web?.host === '0.0.0.0' ? '127.0.0.1' : web?.host === '::' ? '::1' : web?.host;
+  const result: Account = {
+    signedIn: view.status === 'credential-stored',
+    attempt: attempt ? { phase: attempt.phase, authorizeUrl: attempt.authorizeUrl } : undefined,
+    callback: web?.protocol === 'http:' && address && web.port ? { host: address, port: web.port } : undefined,
+  };
+  if (!result.signedIn || signingIn(result) || 'change' in command || !command.client) return result;
+  const client = await clientOf(host, command.client);
+  const [profile, balance] = await Promise.all([service.getProfile(client), service.getBalance(client)]);
+  if (profile?.status === 'ready' && profile.value.contact) result.contact = profile.value.contact;
+  if (balance?.status === 'ready') result.balance = { wallets: balance.value, bonus: balance.bonusWallets ?? [] };
+  result.links = { usage: view.links.usageUrl, topUp: view.links.topUpUrl };
+  return result;
+}
+
 export function createSessionHandler(host: Sessions) {
   const { workspaceRegistry, sessionController } = host;
   const sending = new Set<string>();
@@ -53,6 +99,8 @@ export function createSessionHandler(host: Sessions) {
       socket.setTimeout(deadlines.pluginSocket);
       return changePlugin(manager, command.change);
     }
+    if (command.action === 'account') return account(host, command);
+    if (command.action === 'settings') return settings(host, command, signal);
     if (command.action === 'catalog') return catalog(host, signal);
     if (command.action === 'directory') {
       check(command.path === undefined || typeof command.path === 'string');

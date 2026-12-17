@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { posix } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { messageLimit } from '../shared';
@@ -11,6 +12,14 @@ interface Task {
   workspaceId: string;
   sessionId: string;
   owner: string;
+}
+
+// An absolute directory on the server, or undefined for a workspace ID.
+function directory(workspace: string) {
+  if (!workspace.startsWith('/')) return;
+  const path = posix.normalize(workspace).replace(/(.)\/$/, '$1');
+  check(path !== '/' && path.length <= 4096 && !/[\0-\x1f\x7f]/.test(path));
+  return path;
 }
 
 export function registerTools(ctx: ToolContext, manager: Manager) {
@@ -70,6 +79,17 @@ export function registerTools(ctx: ToolContext, manager: Manager) {
       const { server, workspace } = exec.arguments as Record<string, string>;
       const target = manager.list().servers.find((item) => item.id === server);
       if (!target) return { kind: 'deny', reason: 'Unknown DSH server' };
+      if (typeof workspace === 'string' && workspace.startsWith('/')) {
+        let path;
+        try {
+          path = directory(workspace);
+        } catch {
+          return { kind: 'deny', reason: 'Invalid remote directory' };
+        }
+        const en = `Send this task to the workspace at ${path} on ${target.address}? The directory and workspace are created if missing.`;
+        const zh = `将任务发送到 ${target.address} 上 ${path} 的工作区？目录或工作区不存在时会新建。`;
+        return { kind: 'ask', reason: en, displayReason: { en, zh } };
+      }
       const items = await manager.remote(server, { action: 'catalog' }).catch(() => []);
       const item = items.find((row) => row.id === workspace);
       if (!item) return { kind: 'deny', reason: 'Remote workspace unavailable' };
@@ -122,11 +142,22 @@ export function registerTools(ctx: ToolContext, manager: Manager) {
     'Run a remote task only when requested. Send only relevant instructions. Use multi_server_result to check progress.',
     {
       server: 'Server ID from multi_server_list',
-      workspace: 'Workspace ID on that server',
+      workspace:
+        'Workspace ID from multi_server_list, or an absolute directory on that server. A missing directory is created when its parent exists, and the workspace with it.',
       task: 'Instructions for the remote agent',
     },
-    async ({ server, workspace: workspaceId, task: text }, owner, signal) => {
+    async ({ server, workspace, task: text }, owner, signal) => {
       check(text.length <= messageLimit, 'limit');
+      let workspaceId = workspace;
+      const path = directory(workspace);
+      if (path) {
+        // Fails when the directory already exists, which is fine: the workspace call reports a missing one.
+        await manager
+          .remote(server, { action: 'mkdir', path: posix.dirname(path), name: posix.basename(path) })
+          .catch(() => undefined);
+        signal.throwIfAborted();
+        workspaceId = (await manager.remote(server, { action: 'workspace', path })).id;
+      }
       signal.throwIfAborted();
       const { sessionId } = await manager.remote(server, {
         action: 'send',

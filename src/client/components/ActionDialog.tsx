@@ -4,10 +4,13 @@ import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client';
 import type { ErrorCode } from '../../shared';
 import { text } from '../locale';
 import { Notice } from './Notice';
+import { Source } from './Source';
 
 interface Props {
   title: string;
   description?: string;
+  // The server the dialog acts on.
+  server?: string;
   confirmLabel: string;
   pending: boolean;
   disabled?: boolean;
@@ -22,6 +25,7 @@ interface Props {
 export function ActionDialog({
   title,
   description,
+  server,
   confirmLabel,
   pending,
   disabled,
@@ -64,7 +68,7 @@ export function ActionDialog({
         </>
       }
     >
-      {(hasFields || error) && (
+      {(hasFields || error || server) && (
         <form
           id={form}
           className={'dsh-multi-server ' + className}
@@ -73,6 +77,7 @@ export function ActionDialog({
             if (!blocked) onConfirm();
           }}
         >
+          {server && <Source address={server} />}
           {children}
           {error && <Notice>{text.errors[error]}</Notice>}
         </form>

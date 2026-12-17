@@ -1,3 +1,4 @@
+import type { AddressInfo, Server } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Client } from 'ssh2';
 
@@ -9,6 +10,7 @@ import {
   sampleInterval,
   setupFor,
   share,
+  signingIn,
   validChange,
   validRevision,
   validSettings,
@@ -18,6 +20,7 @@ import {
   type Job,
   type Maintenance,
   type RemoteCommand,
+  type RemoteReply,
   type Sample,
   type SetupIntent,
   type Snapshot,
@@ -27,7 +30,7 @@ import { check, errorCode, ServerError } from '../errors';
 import { install, readConfig } from './install';
 import { monitorCommand, parseSample, type Counters } from './monitor';
 import { call, identify } from './remote';
-import { dial, execute } from './ssh';
+import { dial, execute, tunnel } from './ssh';
 import { forwardStream } from './streams';
 
 export class Device {
@@ -44,6 +47,7 @@ export class Device {
   private checking?: Promise<Snapshot>;
   private job?: Job;
   private finished = 0;
+  private callback?: Server;
 
   constructor(
     private server: SavedServer,
@@ -57,6 +61,7 @@ export class Device {
   }
 
   private reset() {
+    this.closeCallback();
     this.connection = undefined;
     this.endpoint = undefined;
     this.previous = undefined;
@@ -248,7 +253,26 @@ export class Device {
 
   async remote<C extends RemoteCommand>(command: C, data?: AsyncIterable<Uint8Array>) {
     const endpoint = await this.target();
-    return this.use((client) => call(client, endpoint, command, data));
+    if (command.action !== 'account') return this.use((client) => call(client, endpoint, command, data));
+    return this.use(async (client) => {
+      let next: RemoteCommand = command;
+      // The browser returns to a loopback origin, which reaches the remote DSH through this tunnel.
+      if ('change' in command && command.change === 'signIn') {
+        const { callback } = await call(client, endpoint, { action: 'account' });
+        check(callback, 'signIn');
+        this.closeCallback();
+        this.callback = await tunnel(client, callback);
+        next = { ...command, origin: 'http://127.0.0.1:' + (this.callback.address() as AddressInfo).port };
+      }
+      const account = await call(client, endpoint, next as Extract<RemoteCommand, { action: 'account' }>);
+      if (!signingIn(account)) this.closeCallback();
+      return account as RemoteReply[C['action']];
+    });
+  }
+
+  private closeCallback() {
+    this.callback?.close();
+    this.callback = undefined;
   }
 
   exec(command: string, signal: AbortSignal, input?: string) {
