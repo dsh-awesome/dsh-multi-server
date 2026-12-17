@@ -149,7 +149,7 @@ test('account sign-in tunnels the browser callback over SSH to the remote web se
   const started = [];
   let view = { status: 'signed-out', attempt: null };
   remote.services.set('pluginManager', {
-    listBundles: async () => [{ name: '@deepseek-ai/dsh-plugin-manager', version: '0.3.0-rc.3' }],
+    listBundles: async () => [{ name: '@deepseek-ai/dsh-base', version: '0.3.0-rc.3' }],
   });
   remote.services.set('deepseekAccount', {
     getState: async () => view,
@@ -190,7 +190,7 @@ test('a signed-in account reports its masked contact, balances and Platform link
   let balance = { status: 'ready', value: [{ currency: 'CNY', balance: '0.90' }], bonusWallets: [] };
   const clients = [];
   remote.services.set('pluginManager', {
-    listBundles: async () => [{ name: '@deepseek-ai/dsh-plugin-manager', version: '0.3.0-rc.3' }],
+    listBundles: async () => [{ name: '@deepseek-ai/dsh-base', version: '0.3.0-rc.3' }],
   });
   remote.services.set('deepseekAccount', {
     getState: async () => ({ status: 'credential-stored', attempt: null, links }),

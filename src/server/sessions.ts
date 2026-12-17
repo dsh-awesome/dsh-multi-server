@@ -41,9 +41,9 @@ async function catalog({ workspaceRegistry, sessionController }: Sessions, signa
 // Platform requests carry the client's language and time zone, and the DSH version.
 async function clientOf(host: Sessions, { locale, timezoneOffsetSeconds }: Partial<AccountClient>) {
   check(typeof locale === 'string' && locale.length <= 35 && Number.isSafeInteger(timezoneOffsetSeconds));
-  // DSH packages share one version.
+  // DSH packages share one version. The plugin manager lists bundles only, and every profile has dsh-base.
   const bundles = await host.get('pluginManager')?.listBundles();
-  const version = bundles?.find((b) => b.name === '@deepseek-ai/dsh-plugin-manager')?.version;
+  const version = bundles?.find((b) => b.name === '@deepseek-ai/dsh-base')?.version;
   check(version, 'signIn');
   return { version, locale, timezoneOffsetSeconds: timezoneOffsetSeconds! };
 }
