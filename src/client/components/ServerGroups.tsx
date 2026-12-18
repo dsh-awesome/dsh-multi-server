@@ -1,7 +1,14 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 
-import { ungroupedId, type RemoteReply, type Server, type Workspace, type WorkspaceChange } from '../../shared';
+import {
+  ungroupedId,
+  type RemoteReply,
+  type Server,
+  type Snapshot,
+  type Workspace,
+  type WorkspaceChange,
+} from '../../shared';
 import type { ClientContext, WorkspaceMenu } from '../context';
 import { useAction, useQuery } from '../hooks/use-request';
 import { shortAddress } from '../lib/format';
@@ -36,6 +43,12 @@ export function ServerGroups({ list, notify, ...props }: Props) {
     list ? 60000 : 0,
   );
   React.useEffect(() => navigation.onRefresh(refresh), [navigation, refresh]);
+  // A failed catalog waits a minute. Watch the cached status meanwhile and reload once DSH answers again.
+  const probe = useQuery<Snapshot>(list && error ? { action: 'inspect', id: server.id } : null, 5000);
+  const status = probe.error ? undefined : probe.data?.dsh;
+  React.useEffect(() => {
+    if (status === 'ready') refresh();
+  }, [status, refresh]);
   React.useEffect(() => {
     if (!data || error) return;
     navigation.servers.set(server.id, server);
