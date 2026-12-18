@@ -25,7 +25,6 @@
   scrollbar-gutter: stable;
   --dsh-scrollbar-width: 9px;
   --dsh-scrollbar-thumb-border: 2px;
-  background: var(--dsw-alias-bg-base);
 }
 
 .dsh-multi-server .page-content {

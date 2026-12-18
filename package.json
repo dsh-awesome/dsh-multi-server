@@ -1,6 +1,6 @@
 {
   "name": "@dsh-awesome/dsh-multi-server",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "icon": "./icon.png",
   "description": "Monitor servers, run commands, install DSH and manage remote plugins and sessions over SSH.",
   "private": true,
@@ -26,7 +26,7 @@
     "prepack": "npm run build"
   },
   "engines": {
-    "dsh": "0.3.0-rc.2 || 0.3.0-rc.3"
+    "dsh": "0.3.0-rc.2 || 0.3.0-rc.3 || 0.3.0-rc.4"
   },
   "dsh": {
     "bundle": {
