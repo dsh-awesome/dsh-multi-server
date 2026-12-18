@@ -1,9 +1,10 @@
 import type { Socket } from 'node:net';
 import { once } from 'node:events';
 
-import type { BridgeCall } from '../../shared';
+import { deadlines, type BridgeCall } from '../../shared';
 import type { Sessions } from '../context';
 import { check } from '../errors';
+import { checkSession } from '../workspaces';
 import { maxRequest } from './protocol';
 
 const calls = new Set([
@@ -79,11 +80,7 @@ async function* input(socket: Socket) {
 
 export async function serveStream(host: Sessions, command: BridgeCall, socket: Socket) {
   const { workspaceId, sessionId, endpoint } = streamCommand(command);
-  check(
-    host.workspaceRegistry.list().some((item) => item.id === workspaceId && item.sessionIds.includes(sessionId)) &&
-      !host.workspaceRegistry.archivedSessionIds.includes(sessionId),
-    'missing',
-  );
+  await checkSession(host, workspaceId, sessionId, AbortSignal.timeout(deadlines.remoteWork));
   socket.setTimeout(0);
   const controller = new AbortController();
   const abort = () => controller.abort();

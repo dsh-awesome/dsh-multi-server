@@ -52,6 +52,15 @@ export function createNavigation(ctx: ClientContext) {
       if (!active()) layout.selectPanel(name);
       changes.dispatchEvent(new Event('select'));
     },
+    updateSession(target: Target, workspaceId: string, workspace: string, title = target.title) {
+      if (
+        current !== target ||
+        (current.workspaceId === workspaceId && current.workspace === workspace && current.title === title)
+      )
+        return;
+      current = { ...current, workspaceId, workspace, title };
+      changes.dispatchEvent(new Event('select'));
+    },
     back() {
       if (active()) layout.selectPanel(null);
     },

@@ -28,6 +28,10 @@ export function Thread({ target, navigation, ctx, SessionProvider, renderSlot }:
     2000,
   );
   const initial = React.useRef(target);
+  React.useLayoutEffect(() => {
+    initial.current = target;
+    connection?.setWorkspace(target.workspaceId);
+  }, [connection, target]);
 
   React.useLayoutEffect(() => {
     const controller = new AbortController();
@@ -52,7 +56,8 @@ export function Thread({ target, navigation, ctx, SessionProvider, renderSlot }:
     if (data) connection?.update(data);
   }, [data, connection]);
 
-  const view = data && connection?.ref;
+  // Moving to Ungrouped refreshes history without unmounting the composer and its draft.
+  const view = connection && (data || navigation.view() === connection.ref) ? connection.ref : undefined;
   React.useLayoutEffect(() => view && navigation.mount(view), [navigation, view]);
   const failure = openError ?? error;
   return (
@@ -67,7 +72,7 @@ export function Thread({ target, navigation, ctx, SessionProvider, renderSlot }:
         </Tooltip>
         <div data-remote-corner="" />
       </header>
-      {!data && !failure && <Loading label={text.common.loading} />}
+      {!view && !failure && <Loading label={text.common.loading} />}
       {(failure || data?.status === 'attention') && (
         <div className="dsh-multi-server notices">
           {failure ? (
@@ -81,9 +86,7 @@ export function Thread({ target, navigation, ctx, SessionProvider, renderSlot }:
           )}
         </div>
       )}
-      {connection && data && (
-        <SessionProvider session={connection.ref}>{renderSlot(conversationSlot, {})}</SessionProvider>
-      )}
+      {view && <SessionProvider session={view}>{renderSlot(conversationSlot, {})}</SessionProvider>}
     </section>
   );
 }

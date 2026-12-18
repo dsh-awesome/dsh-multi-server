@@ -1,10 +1,38 @@
 import { posix } from 'node:path';
 
-import type { RemoteReply, WorkspaceChange, WorkspaceSummary } from '../shared';
-import type { Sessions } from './context';
+import { ungroupedId, type RemoteReply, type WorkspaceChange, type WorkspaceSummary } from '../shared';
+import type { Sessions, SessionSummary } from './context';
 import { check, ServerError } from './errors';
 
 type Operation = WorkspaceChange | { action: 'list' };
+
+export function topLevel(item: SessionSummary) {
+  return !item.parentSessionId && item.origin !== 'side' && item.origin !== 'subagent';
+}
+
+// The session list is independent of the workspace registry. A missing membership alone
+// does not establish that a session exists or is visible to this DSH user.
+export async function checkSession(
+  { sessionController, workspaceRegistry }: Sessions,
+  workspaceId: string,
+  sessionId: string,
+  signal: AbortSignal,
+) {
+  if (workspaceId === ungroupedId) {
+    const { items } = await sessionController.list({}, signal);
+    check(
+      items.some((item) => item.sessionId === sessionId && topLevel(item)),
+      'missing',
+    );
+    check(!workspaceRegistry.list().some((item) => item.sessionIds.includes(sessionId)), 'missing');
+  } else {
+    check(
+      workspaceRegistry.list().some((item) => item.id === workspaceId && item.sessionIds.includes(sessionId)),
+      'missing',
+    );
+  }
+  check(!workspaceRegistry.archivedSessionIds.includes(sessionId), 'missing');
+}
 
 const unsafeText = /[\0-\x1f\x7f\u2028-\u202e\u2066-\u2069]/;
 
@@ -135,7 +163,11 @@ export async function changeWorkspace(host: Sessions, input: WorkspaceChange): P
   } catch (error) {
     const code = hostErrorCode(error);
     if (code === 'workspace/name-conflict') throw new ServerError('conflict');
-    if (code === 'workspace/sessions-active') throw new ServerError('busy');
+    if (code === 'workspace/sessions-active') {
+      const sessions = (error as { details?: { sessions?: unknown } }).details?.sessions;
+      if (Array.isArray(sessions) && sessions.length) return { error: 'busy', active: sessions.length };
+      throw new ServerError('busy');
+    }
     if (code === 'workspace/not-found') throw new ServerError('missing');
     if (code === 'workspace/invalid-path') throw new ServerError('invalid');
     throw error;

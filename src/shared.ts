@@ -224,6 +224,9 @@ export interface Dashboard {
   servers: Server[];
 }
 
+// A slash cannot occur in a DSH workspace ID. This group never owns a directory.
+export const ungroupedId = 'dsh-multi-server/ungrouped';
+
 export interface Workspace {
   id: string;
   title: string;
@@ -322,7 +325,7 @@ export interface Conversation {
 }
 
 type RemoteQuery =
-  | { action: 'catalog' }
+  | { action: 'catalog'; currentSessionId?: string }
   | { action: 'plugins' }
   | { action: 'account'; client?: AccountClient }
   | { action: 'read'; workspaceId: string; sessionId: string; controls?: boolean; beforeSeq?: number };
@@ -387,6 +390,7 @@ export interface RemoteReply {
     | (WorkspaceSummary & { created?: boolean })
     | { workspaceIds: readonly string[] }
     | { archived: number }
+    | { error: 'busy'; active: number }
     | { removed: true };
   rpc: RpcReply;
   settings: RpcReply;

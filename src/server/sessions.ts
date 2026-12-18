@@ -2,6 +2,7 @@ import type { Socket } from 'node:net';
 import {
   deadlines,
   signingIn,
+  ungroupedId,
   type Account,
   type AccountClient,
   type RemoteCommand,
@@ -9,12 +10,12 @@ import {
   type Workspace,
 } from '../shared';
 import { allowedParts, composer, selection } from './composer';
-import type { Sessions, WorkspaceEntry } from './context';
+import type { Sessions } from './context';
 import { check } from './errors';
 import { invoke, settings } from './connection/gateway';
 import { readSession } from './history';
 import { changePlugin, listPlugins } from './plugins';
-import { changeWorkspace } from './workspaces';
+import { changeWorkspace, checkSession, topLevel } from './workspaces';
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 
@@ -22,21 +23,38 @@ function validId(id: unknown) {
   return typeof id === 'string' && id.length > 0 && id.length <= 256;
 }
 
-async function catalog({ workspaceRegistry, sessionController }: Sessions, signal: AbortSignal): Promise<Workspace[]> {
+async function catalog(
+  { workspaceRegistry, sessionController }: Sessions,
+  signal: AbortSignal,
+  currentSessionId?: string,
+): Promise<Workspace[]> {
   const { items } = await sessionController.list({}, signal);
   const archived = new Set(workspaceRegistry.archivedSessionIds);
   const sessions = new Map<string, Session>();
   for (const item of items) {
     const { sessionId, running, updatedAt } = item;
-    if (item.parentSessionId || (item.blank && !running) || archived.has(sessionId)) continue;
+    if (!topLevel(item) || archived.has(sessionId)) continue;
+    if (item.blank && !running && sessionId !== currentSessionId) continue;
     const title = item.projections?.values.title;
     sessions.set(sessionId, { id: sessionId, title: typeof title === 'string' ? title : '', updatedAt, running });
   }
-  return workspaceRegistry.list().map(({ id, title, sessionIds }) => ({
+  const workspaces = workspaceRegistry.list();
+  const groups = workspaces.map(({ id, title, sessionIds }) => ({
     id,
     title,
     sessions: sessionIds.flatMap((id) => sessions.get(id) ?? []).sort((a, b) => b.updatedAt - a.updatedAt),
   }));
+  for (const workspace of workspaces) {
+    for (const id of workspace.sessionIds) sessions.delete(id);
+  }
+  if (sessions.size) {
+    groups.push({
+      id: ungroupedId,
+      title: '',
+      sessions: [...sessions.values()].sort((a, b) => b.updatedAt - a.updatedAt),
+    });
+  }
+  return groups;
 }
 
 // Platform requests carry the client's language and time zone, and the DSH version.
@@ -81,7 +99,9 @@ export function createSessionHandler(host: Sessions) {
   const { workspaceRegistry, sessionController } = host;
   const sending = new Set<string>();
 
-  async function sessionForRequest(workspace: WorkspaceEntry, requestId: string) {
+  async function sessionForRequest(workspaceId: string, requestId: string) {
+    const workspace = workspaceRegistry.list().find((item) => item.id === workspaceId);
+    check(workspace && workspaceId !== ungroupedId, 'missing');
     // DSH deduplicates prompts within a session. Retries must use the same session ID.
     check(!workspaceRegistry.archivedSessionIds.includes(requestId), 'missing');
     if (workspace.sessionIds.includes(requestId)) return requestId;
@@ -102,7 +122,7 @@ export function createSessionHandler(host: Sessions) {
     }
     if (command.action === 'account') return account(host, command);
     if (command.action === 'settings') return settings(host, command, signal);
-    if (command.action === 'catalog') return catalog(host, signal);
+    if (command.action === 'catalog') return catalog(host, signal, command.currentSessionId);
     if (command.action === 'workspaceList') {
       return workspaceRegistry.list().map(({ id, title, path }) => ({ id, title, path }));
     }
@@ -122,17 +142,13 @@ export function createSessionHandler(host: Sessions) {
       return { id: workspace.workspaceId, title: workspace.title };
     }
     check(validId(command.workspaceId));
-    const workspace = workspaceRegistry.list().find((item) => item.id === command.workspaceId);
-    check(workspace, 'missing');
     let id = command.sessionId;
     if (command.action === 'open' && command.create === true) {
       check(typeof id === 'string' && uuid.test(id));
-      id = await sessionForRequest(workspace, id);
+      id = await sessionForRequest(command.workspaceId, id);
     } else if (id !== undefined) {
-      check(
-        validId(id) && workspace.sessionIds.includes(id) && !workspaceRegistry.archivedSessionIds.includes(id),
-        'missing',
-      );
+      check(validId(id), 'missing');
+      await checkSession(host, command.workspaceId, id, signal);
     }
     if (command.action === 'send') {
       const { requestId, mode = 'queue' } = command;
@@ -143,7 +159,7 @@ export function createSessionHandler(host: Sessions) {
       check(!sending.has(requestId), 'busy');
       sending.add(requestId);
       try {
-        const sessionId = id ?? (await sessionForRequest(workspace, requestId));
+        const sessionId = id ?? (await sessionForRequest(command.workspaceId, requestId));
         await sessionController.prompt({ sessionId, requestId, mode, content }, signal);
         return { sessionId };
       } finally {

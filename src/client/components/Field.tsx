@@ -8,7 +8,7 @@ interface Props {
   value: string;
   placeholder: string;
   maxLength?: number;
-  initialFocus?: boolean;
+  initialFocus?: boolean | 'select';
   disabled: boolean;
   error?: string;
   onChange(value: string): void;
@@ -23,6 +23,7 @@ export function Field({ label, value, placeholder, maxLength, initialFocus, disa
         id={id}
         data-modal-autofocus={initialFocus && !disabled && !isMobileDevice() ? '' : undefined}
         value={value}
+        onFocus={initialFocus === 'select' ? (event) => event.target.select() : undefined}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
         maxLength={maxLength}

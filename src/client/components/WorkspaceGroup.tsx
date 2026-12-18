@@ -8,7 +8,8 @@ import {
   Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client';
 
-import type { Server, Session, Workspace } from '../../shared';
+import { ungroupedId, type Server, type Session, type Workspace } from '../../shared';
+import type { WorkspaceMenu, WorkspaceTarget } from '../context';
 import { shortAddress } from '../lib/format';
 import { activate } from '../lib/keys';
 import type { Navigation, Target } from '../lib/navigation';
@@ -21,22 +22,22 @@ interface Props {
   selected: Target | null;
   navigation: Navigation;
   workspace: Workspace;
+  menu: WorkspaceMenu;
+  actions: WorkspaceTarget;
 }
 
-export function WorkspaceGroup({ css, server, selected, navigation, workspace }: Props) {
+export function WorkspaceGroup({ css, server, selected, navigation, workspace, menu, actions }: Props) {
   const [expanded, setExpanded] = React.useState(true);
-  const title = workspaceTitle(workspace.title);
+  const opener = React.useId();
+  const menuOpen = menu.useContextMenuOpener((id) => id === opener);
+  const { getTriggerProps } = menu.useContextMenu();
+  const target =
+    workspace.id === ungroupedId ? undefined : { kind: 'dsh-multi-server.workspace' as const, value: actions };
+  const title = target ? workspaceTitle(workspace.title) : menu.t('group.ungrouped');
   const address = shortAddress(server.address);
   const label = text.workspace.remote + ' ' + address;
   const active = selected?.id === server.id && selected.workspaceId === workspace.id;
   const slot = active ? css.slot + ' ' + css.folderActive : css.slot;
-  const current = active ? workspace.sessions.find((item) => item.id === selected.sessionId) : undefined;
-
-  React.useEffect(() => {
-    if (selected && current?.title && current.title !== selected.title && navigation.selected() === selected) {
-      navigation.open({ ...selected, title: current.title });
-    }
-  }, [current?.title, selected, navigation]);
 
   function open(session?: Session) {
     navigation.open({
@@ -53,13 +54,12 @@ export function WorkspaceGroup({ css, server, selected, navigation, workspace }:
   return (
     <div className={css.groupSection + ' dsh-multi-server-workspace'}>
       <div
-        className={css.projectRow}
+        className={menuOpen ? css.projectRow + ' ' + css.menuOpen : css.projectRow}
         role="treeitem"
-        tabIndex={0}
         aria-label={title + ' ' + label}
         aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}
-        onKeyDown={activate}
+        {...getTriggerProps(target, { tabIndex: 0, onKeyDown: activate }, opener)}
       >
         <span className={slot + ' ' + css.folder}>
           {expanded ? <IconFolderOpenRegular /> : <IconFolderCloseRegular />}
@@ -71,21 +71,29 @@ export function WorkspaceGroup({ css, server, selected, navigation, workspace }:
           <span className={css.title}>{title}</span>
         </span>
         <span className={css.rowActions + ' remote-actions'}>
-          <span className={css.rowActions}>
-            <Tooltip label={text.session.create} side="bottom" align="end" delayMs={500} portal>
-              <button
-                className={css.iconButton}
-                type="button"
-                aria-label={[text.session.create, title, address].join(' ')}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  open();
-                }}
-              >
-                <IconNewChatOutlineRegular size={14} />
-              </button>
-            </Tooltip>
-          </span>
+          {target && (
+            <span className={css.rowActions}>
+              {menu.renderFactorySlot('contextMenu.button', {
+                target,
+                label: menu.t('actions.workspace.aria', { name: title }),
+                size: 'row',
+                opener,
+              })}
+              <Tooltip label={text.session.create} side="bottom" align="end" delayMs={500} portal>
+                <button
+                  className={css.iconButton}
+                  type="button"
+                  aria-label={[text.session.create, title, address].join(' ')}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    open();
+                  }}
+                >
+                  <IconNewChatOutlineRegular size={14} />
+                </button>
+              </Tooltip>
+            </span>
+          )}
           <Tooltip label={label} side="bottom" align="end" delayMs={500} portal>
             <span className={slot} role="img" aria-label={label}>
               <IconGlobeOutlineRegular size={14} />
@@ -99,7 +107,7 @@ export function WorkspaceGroup({ css, server, selected, navigation, workspace }:
             key={session.id}
             css={css}
             session={session}
-            selected={current === session}
+            selected={active && selected.sessionId === session.id}
             address={address}
             open={open}
           />

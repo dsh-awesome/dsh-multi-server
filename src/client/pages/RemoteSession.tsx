@@ -16,6 +16,6 @@ export function RemoteSession(props: Props) {
     if (!target) navigation.back();
   }, [navigation, target]);
   if (!target) return null;
-  const key = JSON.stringify([target.id, target.workspaceId, target.sessionId]);
+  const key = JSON.stringify([target.id, target.sessionId]);
   return <Thread key={key} {...props} target={target} />;
 }

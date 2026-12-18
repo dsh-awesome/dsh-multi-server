@@ -31,6 +31,60 @@ test('the control API and session socket are private', async (t) => {
   assert.equal(statSync(local.socket).mode & 0o777, 0o600);
 });
 
+test('ungrouped sessions remain accessible after removing and re-adding the directory', async (t) => {
+  const { local, remote } = await pair(t);
+  const call = await local.connect(remote);
+  const { sessionId } = await call(task());
+  const loose = { sessionId: 'loose', running: false, updatedAt: 10 };
+  remote.ungrouped.push(
+    loose,
+    { ...loose, sessionId: 'child', parentSessionId: 'loose' },
+    { ...loose, sessionId: 'draft', blank: true },
+  );
+  const catalog = () => call({ action: 'catalog' });
+  const change = (action, title) =>
+    call({ action: 'workspaceChange', change: { action, workspace: workspaceId, title } });
+  await change('rename', '站点');
+  const [project, group] = await catalog();
+  assert.equal(project.title, '站点');
+  assert.equal(local.workspace.title, 'Project');
+  assert.equal((await call({ action: 'catalog', currentSessionId: 'draft' }))[1].sessions.length, 2);
+  assert.deepEqual(
+    group.sessions.map((item) => item.id),
+    ['loose'],
+  );
+  const address = { workspaceId: group.id, sessionId };
+  const read = { action: 'read', ...address };
+  for (const id of [sessionId, 'child', 'unknown'])
+    assert.equal((await call({ ...read, sessionId: id })).error, 'missing');
+  assert.deepEqual(await change('remove'), { removed: true });
+  assert.deepEqual(
+    (await catalog())[0].sessions.map((item) => item.id),
+    [sessionId, 'loose'],
+  );
+  assert.equal((await call({ ...read, workspaceId })).error, 'missing');
+  assert.equal((await call({ action: 'open', ...address, create: false })).sessionId, sessionId);
+  assert.equal((await call(read)).events[0].data.content[0].text, 'Hello');
+  assert.equal((await call({ ...task(), ...address })).sessionId, sessionId);
+  assert.equal(remote.session.prompts.at(-1).sessionId, sessionId);
+  assert.equal((await call({ ...task(), workspaceId: group.id })).error, 'missing');
+  assert.equal(
+    (await call({ action: 'open', workspaceId: group.id, sessionId: randomUUID(), create: true })).error,
+    'missing',
+  );
+  const files = { action: 'rpc', ...address, endpoint: 'workspaceFiles/list', args: {} };
+  assert.equal((await call(files)).value.args.workspaceFileScopeId, sessionId);
+  const added = await call({ action: 'workspace', path: '/project' });
+  assert.notEqual(added.id, workspaceId);
+  const [empty, remaining] = await catalog();
+  assert.deepEqual(empty.sessions, []);
+  assert.equal(remaining.id, group.id);
+  assert.equal((await call({ ...read, workspaceId: empty.id })).error, 'missing');
+  remote.archivedSessionIds.push(sessionId, 'loose');
+  assert.deepEqual(await catalog(), [empty]);
+  for (const command of [read, files, { ...task(), ...address }]) assert.equal((await call(command)).error, 'missing');
+});
+
 test('SSH shares one login, reconnects after transport loss and stops on removal', async (t) => {
   const { local, remote } = await pair(t);
   const { connect, clients, sample, attempts } = await setup(t, local, remote);
@@ -227,7 +281,8 @@ test('the bridge binds native file and terminal calls to the selected remote ses
   assert.deepEqual((await rpc('terminal/environment')).value.args, { agentId: sessionId });
   assert.equal((await rpc('terminal/create', { agentId: 'other' })).error, 'invalid');
   assert.equal((await rpc('session/prompt')).error, 'invalid');
-  remote.archivedSessionIds.push(sessionId);
+  const change = { action: 'archive_all_sessions', workspace: workspaceId };
+  assert.deepEqual(await call({ action: 'workspaceChange', change }), { archived: 1 });
   assert.equal((await rpc('workspaceFiles/list')).error, 'missing');
 });
 

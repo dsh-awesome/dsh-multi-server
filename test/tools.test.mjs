@@ -101,7 +101,10 @@ test('workspace operations preserve directories and sessions, resolve names and 
   assert.deepEqual(item.sessionIds, []);
   item.sessionIds.push('session');
   const change = { action: 'remove', ...target };
-  const attempt = await local.call('remote', { id: server, command: { action: 'workspaceChange', change } });
+  const attempt = await local.call('remote', {
+    id: server,
+    command: { action: 'workspaceChange', change: { action: 'move', ...target } },
+  });
   assert.equal(attempt.error, 'invalid');
   const removal = await prepare('multi_server_workspace', { server, ...change });
   assert.match(removal.decision.displayReason.zh, /首页.*保留/);
@@ -114,15 +117,15 @@ test('workspace operations preserve directories and sessions, resolve names and 
 test('the archive operation refuses running work and counts newly archived sessions', async (t) => {
   const { workspace, remote } = await fixture(t);
   const archive = () => workspace('archive_all_sessions', { workspace: remote.workspace.id });
-  remote.workspace.sessionIds.push('a', 'b');
+  remote.workspace.sessionIds.push('a', 'b', 'c');
   remote.archivedSessionIds.push('a');
   remote.session.running = true;
-  assert.equal((await archive()).error, 'busy');
+  assert.deepEqual(await archive(), { error: 'busy', active: 2 });
   assert.deepEqual(remote.archivedSessionIds, ['a']);
   remote.session.running = false;
-  assert.deepEqual(await archive(), { archived: 1 });
+  assert.deepEqual(await archive(), { archived: 2 });
   assert.deepEqual(await archive(), { archived: 0 });
-  assert.deepEqual(remote.archivedSessionIds, ['a', 'b']);
+  assert.deepEqual(remote.archivedSessionIds, ['a', 'b', 'c']);
 });
 
 test('a task uses an existing workspace and the result belongs to the issuing conversation', async (t) => {

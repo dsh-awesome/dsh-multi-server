@@ -1,4 +1,4 @@
-import type { ComponentType, ReactNode } from 'react';
+import type { ComponentType, HTMLAttributes, ReactNode } from 'react';
 
 import type { ChatEvent, conversationSlot, Model, RpcReply, Selection } from '../shared';
 
@@ -73,7 +73,54 @@ interface Source {
   matchEnter(...args: unknown[]): unknown;
 }
 
+export interface WorkspaceTarget {
+  empty: boolean;
+  rename(): void;
+  archive(): void;
+  remove(): void;
+}
+
+interface MenuTarget {
+  kind: 'dsh-multi-server.workspace';
+  value: WorkspaceTarget;
+}
+
+type Trigger = Pick<HTMLAttributes<HTMLElement>, 'onKeyDown' | 'onContextMenu' | 'tabIndex'>;
+
+export interface WorkspaceMenu {
+  useContextMenu(): { getTriggerProps(target: MenuTarget | undefined, handlers: Trigger, opener: string): Trigger };
+  renderFactorySlot(
+    name: 'contextMenu.button',
+    props: {
+      target: MenuTarget;
+      label: string;
+      size: 'row';
+      opener: string;
+    },
+  ): ReactNode;
+  t(key: string, params?: { name: string } | { n: number }): string;
+  useContextMenuOpener(select: (opener: string | null) => boolean): boolean;
+}
+
 export interface ClientContext {
+  contextMenus: {
+    opener: unknown;
+    notify(text: string, success?: boolean): void;
+    register(contribution: {
+      id: string;
+      target: MenuTarget['kind'];
+      order: number;
+      resolve(value: WorkspaceTarget): {
+        id: string;
+        label: string;
+        icon: { key: string };
+        danger?: boolean;
+        disabled?: boolean;
+        separatorBefore?: boolean;
+        run(): void;
+      }[];
+    }): () => void;
+  };
   locale: {
     getSnapshot(): { active: string };
     subscribe(notify: () => void): () => void;
@@ -136,7 +183,13 @@ export interface ClientContext {
     register<P>(
       options:
         | { name: 'sidebar.panellist'; id: string; order: number; label: () => string }
-        | { name: 'sidebar.footer.action'; id: string; order: number }
+        | {
+            name: 'sidebar.footer.action';
+            id: string;
+            order: number;
+            locale: 'workspace';
+            inject: () => { hooks: { contextMenuOpener: unknown } };
+          }
         | {
             name: 'main';
             key: string;

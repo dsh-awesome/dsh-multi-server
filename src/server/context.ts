@@ -55,10 +55,11 @@ interface WorkspaceValue {
   workspace: { workspaceId: string; title: string; path: string };
 }
 
-interface SessionSummary {
+export interface SessionSummary {
   sessionId: string;
   blank: boolean;
   parentSessionId?: string;
+  origin?: string;
   updatedAt: number;
   running: boolean;
   projections?: { values: Record<string, unknown> };

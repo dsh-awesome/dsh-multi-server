@@ -173,6 +173,8 @@ export function validReply<C extends RemoteCommand>(command: C, value: unknown):
         case 'move':
           return Array.isArray(value.workspaceIds) && value.workspaceIds.every((id) => typeof id === 'string' && id);
         case 'archive_all_sessions':
+          if (value.error === 'busy')
+            return typeof value.active === 'number' && Number.isSafeInteger(value.active) && value.active > 0;
           return typeof value.archived === 'number' && Number.isSafeInteger(value.archived) && value.archived >= 0;
         case 'remove':
           return value.removed === true;

@@ -1,3 +1,4 @@
+import { ungroupedId } from '../../shared';
 import type { Attachment, ChatEvent, Conversation, PromptPart, RemoteCommand, RemoteReply } from '../../shared';
 import type { ClientContext } from '../context';
 import { text } from '../locale';
@@ -45,13 +46,15 @@ export async function connectSession(
     action: 'open',
     workspaceId,
     sessionId: target.sessionId,
-    create: target.create,
+    create: target.create && workspaceId !== ungroupedId,
   });
   const { sessionId } = composer;
   const address = { workspaceId, sessionId };
   const ref = retain(ctx.sessions);
   const { session } = ref.binding;
-  navigation.route(ref.binding.sessionId, { id, ...address, signal });
+  const route = { id, ...address, signal };
+  const upload = new URLSearchParams({ id, ...address });
+  navigation.route(ref.binding.sessionId, route);
   async function result<T>(work: () => Promise<T>) {
     try {
       return { ok: true, value: await work() };
@@ -72,10 +75,11 @@ export async function connectSession(
       prompt: ({ content, requestId, mode }: Prompt) =>
         result(async () => {
           await call({ action: 'send', ...address, requestId, mode, content });
-          if (target.create && navigation.selected() === target) {
+          const selected = navigation.selected();
+          if (selected?.create && selected.id === id && selected.sessionId === target.sessionId) {
             const first = content.find((p) => p.type === 'text');
-            const title = first?.text.trim().split('\n')[0] || target.title;
-            navigation.open({ ...target, sessionId, title });
+            const title = first?.text.trim().split('\n')[0] || selected.title;
+            navigation.open({ ...selected, sessionId, title });
           }
           refresh();
           navigation.refresh();
@@ -116,7 +120,7 @@ export async function connectSession(
   try {
     dispose = bindComposer(ctx, ref, composer, {
       signal,
-      upload: new URLSearchParams({ id, ...address }),
+      upload,
       model: (selection) => select({ action: 'model', ...address, selection }),
       async command(line, attachments) {
         try {
@@ -149,6 +153,11 @@ export async function connectSession(
   return {
     ref,
     sessionId,
+    setWorkspace(id: string) {
+      address.workspaceId = id;
+      route.workspaceId = id;
+      upload.set('workspaceId', id);
+    },
     update({ status: next, events, selection, hasMore }: Conversation) {
       if (selection) session.projections.seed(selection);
       session.handleRunning(next === 'running' || next === 'attention');

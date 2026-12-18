@@ -6,7 +6,7 @@ import { DirectoryChoice } from './components/DirectoryChoice';
 import { RemoteWorkspaces } from './components/RemoteWorkspaces';
 import { Rightbar } from './components/Rightbar';
 import { RightbarSeat } from './components/RightbarSeat';
-import type { ClientContext, DirectoryFlowProps, PanelProps, RightbarProps } from './context';
+import type { ClientContext, DirectoryFlowProps, PanelProps, RightbarProps, WorkspaceMenu } from './context';
 import { bindModels } from './lib/models';
 import { createNavigation } from './lib/navigation';
 import { wrapSlot } from './lib/slots';
@@ -16,6 +16,7 @@ import { ServerPanel } from './pages/ServerPanel';
 
 export const inject = [
   'slots',
+  'contextMenus',
   'locale',
   'connection',
   'remote',
@@ -63,8 +64,21 @@ export function apply(ctx: ClientContext) {
   );
   ctx.slots.inject('sidebar.footer.action', () =>
     ctx.slots.register(
-      { name: 'sidebar.footer.action', id: name, order: 75 },
-      localized(({ wide = true }: { wide?: boolean }) => <RemoteWorkspaces navigation={navigation} wide={wide} />),
+      {
+        name: 'sidebar.footer.action',
+        id: name,
+        order: 75,
+        locale: 'workspace',
+        inject: () => ({ hooks: { contextMenuOpener: ctx.contextMenus.opener } }),
+      },
+      localized((menu: WorkspaceMenu & { wide?: boolean }) => (
+        <RemoteWorkspaces
+          navigation={navigation}
+          wide={menu.wide ?? true}
+          menu={menu}
+          contextMenus={ctx.contextMenus}
+        />
+      )),
     ),
   );
   ctx.slots.inject('main', () =>

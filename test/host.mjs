@@ -16,6 +16,7 @@ export async function host(t) {
   const tools = new Map();
   const workspace = { id: 'workspace', title: 'Project', path: '/project', sessionIds: [] };
   const workspaces = [workspace];
+  const ungrouped = [];
   const session = { prompts: [], running: false };
   const archivedSessionIds = [];
   const directories = [];
@@ -31,8 +32,11 @@ export async function host(t) {
           running: session.running,
           updatedAt: 42,
           projections: { values: { title: 'Test' } },
-        })),
+        }))
+        .concat(ungrouped),
     }),
+    resolveAgent: async () => ({ agent: {} }),
+    projections: async () => ({ asOfSeq: 0, values: {} }),
     create: async ({ workspaceId, sessionId }) => {
       workspaces.find((item) => item.id === workspaceId).sessionIds.push(sessionId);
       return { sessionId };
@@ -126,21 +130,27 @@ export async function host(t) {
         return { workspaceIds: workspaces.map((row) => row.id) };
       },
       async archiveAllSessions({ workspaceId }) {
-        if (session.running) throw { code: 'workspace/sessions-active' };
         const item = workspaces.find((row) => row.id === workspaceId);
         const newlyArchivedSessionIds = item.sessionIds.filter((id) => !archivedSessionIds.includes(id));
+        if (session.running && newlyArchivedSessionIds.length)
+          throw { code: 'workspace/sessions-active', details: { sessions: newlyArchivedSessionIds } };
         archivedSessionIds.push(...newlyArchivedSessionIds);
         return { archivedSessionIds, newlyArchivedSessionIds };
       },
       async delete({ workspaceId }) {
         const index = workspaces.findIndex((row) => row.id === workspaceId);
         if (index < 0) throw { code: 'workspace/not-found' };
-        workspaces.splice(index, 1);
+        const [removed] = workspaces.splice(index, 1);
+        for (const sessionId of removed.sessionIds)
+          ungrouped.push({ sessionId, running: session.running, updatedAt: 42 });
         return { deleted: true };
       },
     },
     typertGateway: { invokeRpc: async (endpoint, { args }) => ({ ok: true, value: { endpoint, args } }) },
     workspaceRegistry: { list: () => workspaces, archivedSessionIds },
+    modelController: { catalog: async () => ({ groups: [] }) },
+    permissionPresets: { catalog: () => ({ options: [] }) },
+    commands: { list: () => [] },
     sessionController: controller,
     effect(callback) {
       disposers.push(callback());
@@ -188,6 +198,7 @@ export async function host(t) {
     session,
     workspace,
     workspaces,
+    ungrouped,
     archivedSessionIds,
     directories,
     web: ctx.webServer,
