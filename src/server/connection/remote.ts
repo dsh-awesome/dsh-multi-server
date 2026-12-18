@@ -78,6 +78,6 @@ export async function call<C extends RemoteCommand>(
     command.action === 'pluginChange' ? deadlines.pluginChange : data ? deadlines.upload : deadlines.remoteCall,
     data,
   );
-  check(validReply(command.action, value));
-  return value as RemoteReply[C['action']];
+  check(validReply(command, value));
+  return value;
 }

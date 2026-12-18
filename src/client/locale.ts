@@ -44,7 +44,7 @@ const zh = {
     reconnect: '重新连接',
     remove: '移除',
     removeTitle: (address: string) => `移除服务器“${address}”？`,
-    removeHint: '将删除已保存的凭据。远程命令可能继续运行。',
+    removeHint: '移除服务器会删除已保存的凭据，但正在执行的远程命令可能会继续运行。',
   },
 
   dsh: {

@@ -230,6 +230,14 @@ export interface Workspace {
   sessions: Session[];
 }
 
+export type WorkspaceSummary = { id: string; title: string; path: string };
+
+export type WorkspaceChange =
+  | { action: 'create'; path: string }
+  | { action: 'rename'; workspace: string; title: string }
+  | { action: 'move'; workspace: string; before?: string }
+  | { action: 'archive_all_sessions' | 'remove'; workspace: string };
+
 export interface Session {
   id: string;
   title: string;
@@ -342,6 +350,8 @@ export type WorkspaceCommand =
 
 export type RemoteCommand =
   | WorkspaceCommand
+  | { action: 'workspaceList' }
+  | { action: 'workspaceChange'; change: WorkspaceChange }
   | { action: 'pluginChange'; change: PluginChange }
   // The local server sets origin to its end of the SSH tunnel.
   | { action: 'account'; change: 'signIn' | 'cancel' | 'signOut'; client: AccountClient; origin?: string }
@@ -372,6 +382,12 @@ export interface RemoteReply {
   directory: { path: string; entries: unknown[] } | null;
   mkdir: string;
   workspace: { id: string; title: string };
+  workspaceList: WorkspaceSummary[];
+  workspaceChange:
+    | (WorkspaceSummary & { created?: boolean })
+    | { workspaceIds: readonly string[] }
+    | { archived: number }
+    | { removed: true };
   rpc: RpcReply;
   settings: RpcReply;
   catalog: Workspace[];

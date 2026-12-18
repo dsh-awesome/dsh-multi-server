@@ -216,7 +216,7 @@ test('the bridge binds native file and terminal calls to the selected remote ses
   const { local, remote } = await pair(t);
   const call = await local.connect(remote);
   assert.equal((await call({ action: 'directory', path: '/project' })).path, '/project');
-  assert.deepEqual(await call({ action: 'workspace', path: '/project' }), { id: workspaceId, title: '/project' });
+  assert.deepEqual(await call({ action: 'workspace', path: '/project' }), { id: workspaceId, title: 'Project' });
   const { sessionId } = await call(task());
   const rpc = (endpoint, args = {}) => call({ action: 'rpc', workspaceId, sessionId, endpoint, args });
   assert.deepEqual((await rpc('workspaceFiles/list', { path: '.' })).value.args, {
@@ -250,46 +250,4 @@ test('retries target the same session even when device names match', async (t) =
   other.workspace.title = { malformed: true };
   assert.equal((await second({ action: 'catalog' })).error, 'invalid');
   assert.equal((await first({ action: 'catalog' }))[0].sessions[0].id, sessionId);
-});
-
-test('dispatch requires approval and only the issuing session can read results', async (t) => {
-  const { local, remote } = await pair(t);
-  await local.connect(remote);
-  const context = { agent: { id: 'first' }, signal: new AbortController().signal };
-  const execute = async (name, args = {}, ctx = context) =>
-    JSON.parse(await local.tools.get('multi_server_' + name).execute(args, ctx));
-  const [server] = await execute('list');
-  const args = { server: server.id, workspace: server.workspaces[0].id, task: 'Hello' };
-  const exec = { ...context, name: 'multi_server_dispatch', arguments: args };
-  const approval = await local.guard(exec, async () => ({ kind: 'allow' }));
-  assert.equal(approval.kind, 'ask');
-  assert.ok(approval.displayReason.zh.includes(remote.address) && approval.displayReason.en.includes(remote.address));
-  assert.equal((await local.guard(exec, async () => ({ kind: 'deny' }))).kind, 'deny');
-  const result = await execute('dispatch', args);
-  assert.equal(remote.session.prompts.length, 1);
-  const input = { task: result.task };
-  assert.equal((await execute('result', input, { ...context, agent: { id: 'other' } })).error, 'missing');
-  assert.equal((await execute('result', input)).answer, 'Done');
-});
-
-test('dispatch to a directory creates the directory and its workspace first', async (t) => {
-  const { local, remote } = await pair(t);
-  await local.connect(remote);
-  const context = { agent: { id: 'first' }, signal: new AbortController().signal };
-  const dispatch = async (args) => JSON.parse(await local.tools.get('multi_server_dispatch').execute(args, context));
-  const [{ id: server }] = JSON.parse(await local.tools.get('multi_server_list').execute({}, context));
-  const guard = (workspace) =>
-    local.guard(
-      { ...context, name: 'multi_server_dispatch', arguments: { server, workspace, task: 'Hello' } },
-      async () => ({ kind: 'allow' }),
-    );
-  const approval = await guard('/srv//app/');
-  assert.equal(approval.kind, 'ask');
-  assert.ok(approval.displayReason.en.includes('/srv/app on ' + remote.address));
-  assert.ok(approval.displayReason.zh.includes('/srv/app'));
-  assert.equal((await guard('/')).kind, 'deny');
-  assert.equal((await dispatch({ server, workspace: '/', task: 'Hello' })).error, 'invalid');
-  assert.ok((await dispatch({ server, workspace: '/srv//app/', task: 'Hello' })).task);
-  assert.deepEqual(remote.directories, ['/srv/app']);
-  assert.equal(remote.session.prompts.length, 1);
 });

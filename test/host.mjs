@@ -14,7 +14,8 @@ export async function host(t) {
   const disposers = [];
   const dispose = () => disposers.splice(0).forEach((stop) => stop());
   const tools = new Map();
-  const workspace = { id: 'workspace', title: 'Project', sessionIds: [] };
+  const workspace = { id: 'workspace', title: 'Project', path: '/project', sessionIds: [] };
+  const workspaces = [workspace];
   const session = { prompts: [], running: false };
   const archivedSessionIds = [];
   const directories = [];
@@ -23,15 +24,17 @@ export async function host(t) {
 
   const controller = {
     list: async () => ({
-      items: workspace.sessionIds.map((sessionId) => ({
-        sessionId,
-        running: session.running,
-        updatedAt: 42,
-        projections: { values: { title: 'Test' } },
-      })),
+      items: workspaces
+        .flatMap((item) => item.sessionIds)
+        .map((sessionId) => ({
+          sessionId,
+          running: session.running,
+          updatedAt: 42,
+          projections: { values: { title: 'Test' } },
+        })),
     }),
-    create: async ({ sessionId }) => {
-      workspace.sessionIds.push(sessionId);
+    create: async ({ workspaceId, sessionId }) => {
+      workspaces.find((item) => item.id === workspaceId).sessionIds.push(sessionId);
       return { sessionId };
     },
     prompt: async (input) => {
@@ -90,11 +93,54 @@ export async function host(t) {
     directoryPicker: { capability: () => ({ kind: 'browse' }) },
     directoryPickerController: {
       list: async (path) => ({ path, entries: [], crumbs: [] }),
-      createDirectory: async (path, name) => (directories.push(path + '/' + name), path + '/' + name),
+      async createDirectory(path, name) {
+        const target = path + '/' + name;
+        if (directories.includes(target) || workspaces.some((item) => item.path === target)) {
+          throw { code: 'directory-picker/exists' };
+        }
+        directories.push(target);
+        return target;
+      },
     },
-    workspaceController: { create: async ({ path }) => ({ workspace: { workspaceId: workspace.id, title: path } }) },
+    workspaceController: {
+      async create({ path }) {
+        const existing = workspaces.find((item) => item.path === path);
+        const item = existing ?? { id: randomUUID(), title: path.split('/').at(-1), path, sessionIds: [] };
+        if (!existing) workspaces.unshift(item);
+        return { workspace: { workspaceId: item.id, title: item.title, path }, created: !existing };
+      },
+      async rename({ workspaceId, title }) {
+        const item = workspaces.find((row) => row.id === workspaceId);
+        if (workspaces.some((row) => row !== item && row.title === title)) throw { code: 'workspace/name-conflict' };
+        item.title = title;
+        return { workspace: { workspaceId, title, path: item.path } };
+      },
+      async insertBefore({ workspaceId, beforeWorkspaceId }) {
+        const item = workspaces.find((row) => row.id === workspaceId);
+        const anchor = workspaces.find((row) => row.id === beforeWorkspaceId);
+        if (!item || (beforeWorkspaceId && !anchor)) throw { code: 'workspace/not-found' };
+        if (item !== anchor) {
+          workspaces.splice(workspaces.indexOf(item), 1);
+          workspaces.splice(anchor ? workspaces.indexOf(anchor) : workspaces.length, 0, item);
+        }
+        return { workspaceIds: workspaces.map((row) => row.id) };
+      },
+      async archiveAllSessions({ workspaceId }) {
+        if (session.running) throw { code: 'workspace/sessions-active' };
+        const item = workspaces.find((row) => row.id === workspaceId);
+        const newlyArchivedSessionIds = item.sessionIds.filter((id) => !archivedSessionIds.includes(id));
+        archivedSessionIds.push(...newlyArchivedSessionIds);
+        return { archivedSessionIds, newlyArchivedSessionIds };
+      },
+      async delete({ workspaceId }) {
+        const index = workspaces.findIndex((row) => row.id === workspaceId);
+        if (index < 0) throw { code: 'workspace/not-found' };
+        workspaces.splice(index, 1);
+        return { deleted: true };
+      },
+    },
     typertGateway: { invokeRpc: async (endpoint, { args }) => ({ ok: true, value: { endpoint, args } }) },
-    workspaceRegistry: { list: () => [workspace], archivedSessionIds },
+    workspaceRegistry: { list: () => workspaces, archivedSessionIds },
     sessionController: controller,
     effect(callback) {
       disposers.push(callback());
@@ -141,6 +187,7 @@ export async function host(t) {
     },
     session,
     workspace,
+    workspaces,
     archivedSessionIds,
     directories,
     web: ctx.webServer,
@@ -272,8 +319,5 @@ export async function setup(t, local, remote) {
   assert.match(fingerprint, /^SHA256:/);
   const connect = (login = { password }, pin = fingerprint) =>
     local.call('sshConnect', { address, fingerprint: pin, login });
-  const context = { agent: { id: 'test' }, signal: new AbortController().signal };
-  const tool = async (name, args = {}, signal = context.signal) =>
-    JSON.parse(await local.tools.get('multi_server_' + name).execute(args, { ...context, signal }));
-  return { clients, sample, local, address, fingerprint, key, password, connect, attempts, commands, tool, context };
+  return { clients, sample, local, address, fingerprint, key, password, connect, attempts, commands };
 }

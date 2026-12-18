@@ -38,7 +38,7 @@ function run(manager: Manager, command: Command) {
     case 'dshConfig':
       return manager.dshConfig(command.id);
     case 'remote':
-      check(command.command && command.command.action !== 'pluginChange');
+      check(command.command && !['pluginChange', 'workspaceList', 'workspaceChange'].includes(command.command.action));
       return manager.remote(command.id, command.command);
     case 'sshFingerprint':
       return manager.fingerprint(command.address);

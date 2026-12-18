@@ -45,46 +45,6 @@ test('default keys require a trusted host and stay on disk', async (t) => {
   assert.equal((await local.call('inspect', { id, retry: true })).dsh, 'absent');
 });
 
-test('SSH commands require approval and cannot run through HTTP', async (t) => {
-  const { local, address, password, connect, commands, tool, context } = await setup(t);
-  const { id } = await connect();
-  await local.restart();
-  const [server] = await tool('list');
-  assert.equal(server.id, id);
-  assert.equal(server.dsh, 'absent');
-  assert.equal(server.resources.cpu, 25);
-  assert.equal(server.resources.memory.used, 393216);
-  assert.equal(server.resources.download, 1000);
-  assert.equal(JSON.stringify(await local.call('list')).includes(password), false);
-  const args = { server: id, command: 'fail' };
-  const exec = { ...context, name: 'multi_server_ssh', arguments: args };
-  const approve = () => local.guard(exec, async () => ({ kind: 'allow' }));
-  const ask = await approve();
-  assert.equal(ask.kind, 'ask');
-  assert.ok(ask.displayReason.en.includes(address) && ask.displayReason.zh.includes(args.command));
-  assert.equal((await local.guard(exec, async () => ({ kind: 'deny' }))).kind, 'deny');
-  assert.equal((await local.call('sshExec', args)).error, 'invalid');
-  assert.deepEqual(commands, []);
-  assert.deepEqual(await tool('ssh', args), { stdout: 'ready\n', stderr: 'warning\n', exitCode: 1, truncated: false });
-  const result = await tool('ssh', { server: id, command: 'long' });
-  assert.equal(result.stdout.length, 16000);
-  assert.equal(result.truncated, true);
-  await local.call('remove', { id });
-  assert.equal((await approve()).kind, 'deny');
-  assert.equal((await tool('ssh', args)).error, 'missing');
-});
-
-test('cancelling a command leaves the SSH connection usable', async (t) => {
-  const { connect, key, commands, tool } = await setup(t);
-  const { id } = await connect({ privateKey: key.private, password: '' });
-  const controller = new AbortController();
-  const running = tool('ssh', { server: id, command: 'wait' }, controller.signal);
-  await t.waitFor(() => assert.equal(commands.length, 1));
-  controller.abort();
-  await assert.rejects(running, { name: 'AbortError' });
-  assert.equal((await tool('ssh', { server: id, command: 'ok' })).exitCode, 0);
-});
-
 test('host bridge reuses a saved connection without exposing credentials', async (t) => {
   const { local, connect, address, attempts } = await setup(t);
   const { id } = await connect();

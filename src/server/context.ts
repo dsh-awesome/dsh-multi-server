@@ -47,7 +47,12 @@ export interface DeepSeekAccount {
 export interface WorkspaceEntry {
   id: string;
   title: string;
+  path: string;
   sessionIds: readonly string[];
+}
+
+interface WorkspaceValue {
+  workspace: { workspaceId: string; title: string; path: string };
 }
 
 interface SessionSummary {
@@ -124,7 +129,14 @@ export interface Sessions {
     browserPeer: object;
   };
   workspaceController: {
-    create(request: { path: string }): Promise<{ workspace: { workspaceId: string; title: string } }>;
+    create(request: { path: string }): Promise<WorkspaceValue & { created: boolean }>;
+    rename(request: { workspaceId: string; title: string }): Promise<WorkspaceValue>;
+    insertBefore(request: {
+      workspaceId: string;
+      beforeWorkspaceId?: string;
+    }): Promise<{ workspaceIds: readonly string[] }>;
+    archiveAllSessions(request: { workspaceId: string }): Promise<{ newlyArchivedSessionIds: readonly string[] }>;
+    delete(request: { workspaceId: string }): Promise<{ deleted: true }>;
   };
   directoryPicker: { capability(): { kind: string } };
   directoryPickerController: {

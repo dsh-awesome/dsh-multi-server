@@ -1,6 +1,6 @@
 import type { Duplex } from 'node:stream';
 
-import type { RemoteReply } from '../../shared';
+import type { RemoteCommand, RemoteReply } from '../../shared';
 import { check, ServerError } from '../errors';
 
 export function maxPayload(action?: string) {
@@ -78,6 +78,10 @@ function validWorkspace(value: unknown) {
   return named(value) && Array.isArray(value.sessions) && value.sessions.every(validSession);
 }
 
+function workspaceSummary(value: unknown) {
+  return named(value) && typeof value.path === 'string';
+}
+
 const eventTypes = new Set([
   'command/run',
   'command/done',
@@ -113,8 +117,8 @@ function selection(value: unknown) {
   );
 }
 
-export function validReply<A extends keyof RemoteReply>(action: A, value: unknown): value is RemoteReply[A] {
-  switch (action) {
+export function validReply<C extends RemoteCommand>(command: C, value: unknown): value is RemoteReply[C['action']] {
+  switch (command.action) {
     case 'plugins':
       return (
         Array.isArray(value) &&
@@ -157,6 +161,24 @@ export function validReply<A extends keyof RemoteReply>(action: A, value: unknow
       return typeof value === 'string';
     case 'workspace':
       return named(value);
+    case 'workspaceList':
+      return Array.isArray(value) && value.every(workspaceSummary);
+    case 'workspaceChange':
+      if (!record(value)) return false;
+      switch (command.change.action) {
+        case 'create':
+          return workspaceSummary(value) && typeof value.created === 'boolean';
+        case 'rename':
+          return workspaceSummary(value) && value.id === command.change.workspace;
+        case 'move':
+          return Array.isArray(value.workspaceIds) && value.workspaceIds.every((id) => typeof id === 'string' && id);
+        case 'archive_all_sessions':
+          return typeof value.archived === 'number' && Number.isSafeInteger(value.archived) && value.archived >= 0;
+        case 'remove':
+          return value.removed === true;
+        default:
+          return false;
+      }
     case 'rpc':
     case 'settings':
       return record(value) && typeof value.ok === 'boolean';

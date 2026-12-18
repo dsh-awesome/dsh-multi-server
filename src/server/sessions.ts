@@ -14,6 +14,7 @@ import { check } from './errors';
 import { invoke, settings } from './connection/gateway';
 import { readSession } from './history';
 import { changePlugin, listPlugins } from './plugins';
+import { changeWorkspace } from './workspaces';
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 
@@ -102,6 +103,10 @@ export function createSessionHandler(host: Sessions) {
     if (command.action === 'account') return account(host, command);
     if (command.action === 'settings') return settings(host, command, signal);
     if (command.action === 'catalog') return catalog(host, signal);
+    if (command.action === 'workspaceList') {
+      return workspaceRegistry.list().map(({ id, title, path }) => ({ id, title, path }));
+    }
+    if (command.action === 'workspaceChange') return changeWorkspace(host, command.change);
     if (command.action === 'directory') {
       check(command.path === undefined || typeof command.path === 'string');
       if (host.directoryPicker.capability().kind !== 'browse') return null;
