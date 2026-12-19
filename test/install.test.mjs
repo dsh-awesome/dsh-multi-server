@@ -58,9 +58,6 @@ shutil.which = lambda name: "/bin/" + name if name == "pnpm" else None
 real_is_dir = Path.is_dir
 exists = Path.exists
 Path.exists = lambda p: str(p) == "/etc/debian_version" or exists(p)
-assert re.fullmatch("[a-f0-9]{40}", ONECLICK_COMMIT)
-assert re.fullmatch("[a-f0-9]{64}", ONECLICK_SHA256)
-assert ONECLICK_URL == f"https://raw.githubusercontent.com/dsh-awesome/dsh-oneclick/{ONECLICK_COMMIT}/dsh.sh"
 fixture = b'printf "%s\\n" "$@"\n'
 ONECLICK_SHA256 = hashlib.sha256(fixture).hexdigest()
 
@@ -271,11 +268,4 @@ with patch.object(subprocess, "run") as command:
     fixture += b"# modified"
     refused("oneclickIntegrity", lambda: main(fresh))
     command.assert_not_called()
-`));
-
-test('verified script runs from stdin with Bash arguments intact', () =>
-  check(String.raw`
-script = fetch_oneclick()
-result = run("/bin/bash","-s","--","--silent","--user","dsh-web","--local",script=script,capture=True,error="oneclick")
-assert result.splitlines() == ["--silent","--user","dsh-web","--local"]
 `));

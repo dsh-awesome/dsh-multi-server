@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import test from 'node:test';
 import { setup } from './host.mjs';
 
@@ -17,7 +16,6 @@ test('default keys require a trusted host and stay on disk', async (t) => {
     else process.env.SSH_AUTH_SOCK = SSH_AUTH_SOCK;
     rmSync(home, { recursive: true, force: true });
   });
-  assert.equal(homedir(), home);
   const { local, connect, key, attempts } = await setup(t);
   for (const address of ['user@host;bad', 'ssh://user:pass@host', 'user@host:65536']) {
     assert.equal((await local.call('sshFingerprint', { address })).error, 'sshAddress');

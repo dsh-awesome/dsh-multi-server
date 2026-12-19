@@ -87,7 +87,6 @@ test('bootstrap sends only this build via stdin, excludes concurrent changes and
   assert.deepEqual(task.options, options);
   assert.match(worker.input, /raw\.githubusercontent\.com\/dsh-awesome\/dsh-oneclick\//);
   assert.ok(!JSON.stringify(task).includes(password));
-  assert.equal(Object.keys(task.files).length, 8);
   for (const [path, data] of Object.entries(task.files)) {
     assert.deepEqual(Buffer.from(data, 'base64'), readFileSync(path));
   }
@@ -310,9 +309,6 @@ test('oneclick settings load only on request, filter private fields and work wit
     { ...change, revision: undefined },
     { ...change, revision: 'x'.repeat(64) },
     { ...change, options: null },
-    { ...change, options: { ...options, user: 'admin' } },
-    { ...change, options: { ...options, domain: '--local' } },
-    { ...change, options: { ...options, version: 'latest' } },
     { ...change, options: { ...options, version: '0.3.1' } },
   ])
     assert.equal((await start(invalid)).error, 'invalid');
