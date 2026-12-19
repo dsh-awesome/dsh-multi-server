@@ -1,10 +1,9 @@
-import { ungroupedId } from '../../shared';
 import type { Attachment, ChatEvent, Conversation, PromptPart, RemoteCommand, RemoteReply } from '../../shared';
 import type { ClientContext } from '../context';
 import { text } from '../locale';
 import { bindComposer } from './composer';
 import type { Navigation, Target } from './navigation';
-import { errorCode, newRequestId, request } from './request';
+import { errorCode, request } from './request';
 
 interface Prompt {
   content: PromptPart[];
@@ -17,8 +16,8 @@ function entry(event: ChatEvent) {
 }
 
 // Retain an isolated DSH conversation without opening a local session or adding it to the catalog.
-function retain(sessions: ClientContext['sessions']) {
-  const id = 'dsh-multi-server-' + newRequestId();
+function retain(sessions: ClientContext['sessions'], key: string) {
+  const id = 'dsh-multi-server-' + key;
   const scope = sessions.retainAgentScope(id);
   try {
     // Hold the remote window open while DSH mounts and releases child views.
@@ -45,12 +44,13 @@ export async function connectSession(
   const composer = await call({
     action: 'open',
     workspaceId,
-    sessionId: target.sessionId,
-    create: target.create && workspaceId !== ungroupedId,
+    sessionId: target.sessionId ?? target.key,
+    create: !target.sessionId,
   });
   const { sessionId } = composer;
+  if (target.blank) navigation.updateSession(target, { sessionId });
   const address = { workspaceId, sessionId };
-  const ref = retain(ctx.sessions);
+  const ref = retain(ctx.sessions, target.key);
   const { session } = ref.binding;
   const route = { id, ...address, signal };
   const upload = new URLSearchParams({ id, ...address });
@@ -75,12 +75,6 @@ export async function connectSession(
       prompt: ({ content, requestId, mode }: Prompt) =>
         result(async () => {
           await call({ action: 'send', ...address, requestId, mode, content });
-          const selected = navigation.selected();
-          if (selected?.create && selected.id === id && selected.sessionId === target.sessionId) {
-            const first = content.find((p) => p.type === 'text');
-            const title = first?.text.trim().split('\n')[0] || selected.title;
-            navigation.open({ ...selected, sessionId, title });
-          }
           refresh();
           navigation.refresh();
           return { accepted: true };

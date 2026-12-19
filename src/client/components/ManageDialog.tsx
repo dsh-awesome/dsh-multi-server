@@ -11,7 +11,7 @@ import {
   type Setup,
   type Snapshot,
 } from '../../shared';
-import { useMaintenance } from '../hooks/use-request';
+import { useMaintenance, type OnStarted } from '../hooks/use-request';
 import { shortAddress } from '../lib/format';
 import { text } from '../locale';
 import { ActionDialog } from './ActionDialog';
@@ -22,7 +22,7 @@ interface Props {
   data: Snapshot;
   intent: { kind: Exclude<Setup, 'installDsh'> } | PluginChange;
   close: () => void;
-  refresh: () => void;
+  refresh: OnStarted;
 }
 
 export function ManageDialog({ server, data, intent, close, refresh }: Props) {
@@ -32,17 +32,25 @@ export function ManageDialog({ server, data, intent, close, refresh }: Props) {
   const version = versionInput.trim() || undefined;
   const { submit, pending, error } = useMaintenance(server.id, refresh, close);
   const { kind } = intent;
+  const [user] = React.useState(data.runAs);
   const install = kind === 'install';
   const update = kind === 'update';
   const label = text.actions[kind].label;
-  const change: Maintenance = 'name' in intent ? { kind: intent.kind, name, version } : intent;
+  const change: Maintenance =
+    'name' in intent
+      ? { kind: intent.kind, name, version }
+      : intent.kind === 'grantAccess'
+        ? { kind: intent.kind, user: user! }
+        : { kind: intent.kind };
   const busy = data.job?.state === 'running';
   const title =
     'name' in intent
       ? intent.kind === 'install'
         ? label
         : text.plugins.confirm[intent.kind](intent.name)
-      : text.dsh.confirm[intent.kind];
+      : intent.kind === 'grantAccess'
+        ? text.dsh.confirm.grantAccess(user!)
+        : text.dsh.confirm[intent.kind];
   const address = shortAddress(server.address);
   const description =
     kind === 'remove' || kind === 'disable'
@@ -59,7 +67,9 @@ export function ManageDialog({ server, data, intent, close, refresh }: Props) {
       confirmLabel={label}
       danger={kind === 'remove'}
       pending={pending}
-      disabled={busy || ('name' in change && !validChange(change))}
+      disabled={
+        busy || (kind === 'grantAccess' && (!user || user !== data.runAs)) || ('name' in change && !validChange(change))
+      }
       error={error}
       onConfirm={() => submit(change)}
       onCancel={close}

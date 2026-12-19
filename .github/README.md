@@ -13,7 +13,7 @@
 - **服务器状态**：启用后每 2 秒采集已保存服务器的 CPU、内存、磁盘和网络用量，支持查看最近 5 分钟趋势（历史仅存内存）。
 - **远程工作区与会话**：添加服务器目录后可在侧边栏直接新建会话、浏览文件和打开终端。删除工作区仅移除列表项，保留远程目录与会话记录。
 
-使用远程会话和远程插件管理时，两端均需启用多机管理，并使用运行 DSH 的账号连接且允许 SSH 转发 Unix 套接字。
+远程会话和插件管理需两端启用多机管理。直连需允许 SSH 转发 Unix 套接字。验证通过的 sudo 或 root 密码按服务器保存在本机，后续自动复用。
 
 ### 在会话中使用
 
@@ -25,7 +25,7 @@
 
 ### 安装和配置 DSH
 
-在服务器详情页可通过 [dsh-oneclick](https://github.com/dsh-awesome/dsh-oneclick) 一键安装或配置 DSH Web（支持使用 systemd 的 Debian 12+ / Ubuntu 22.04+，需 Python 3、CA 证书、root 或免密 sudo，并能访问 `raw.githubusercontent.com`）：
+在服务器详情页可通过 [dsh-oneclick](https://github.com/dsh-awesome/dsh-oneclick) 一键安装或配置 DSH Web（支持使用 systemd 的 Debian 12+ / Ubuntu 22.04+，需 Python 3、CA 证书、root 或 sudo 权限，首次安装需能访问 `raw.githubusercontent.com`）：
 
 - **运行账号**：默认使用专用账号 `dsh-web`；选 `root` 会让插件和所有登录用户拥有服务器 root 权限。
 - **访问方式**：“仅本机”监听 `127.0.0.1:3080`；“域名访问”需先将域名解析到服务器并开放 80 / 443 端口（默认启用 HTTPS，关闭后仅开放 80 端口，明文传输请仅在可信网络使用）。

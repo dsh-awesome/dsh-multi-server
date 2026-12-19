@@ -27,10 +27,19 @@ export const deadlines = {
   pluginSocket: 600_000,
 };
 
+export const noteLimit = 240;
+
+export function validNote(note: unknown): note is string {
+  return (
+    typeof note === 'string' && note.length <= noteLimit && !/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/.test(note)
+  );
+}
+
 export interface Server {
   id: string;
   address: string;
   fingerprint: string;
+  note?: string;
 }
 
 export type DshStatus = 'absent' | 'missing' | 'inactive' | 'denied' | 'ready' | 'self' | 'unknown';
@@ -65,13 +74,14 @@ export interface Snapshot {
   history?: Sample[];
   name?: string;
   deployment?: 'oneclick' | 'cli' | 'desktop';
+  runAs?: InstallOptions['user'];
   plugins?: boolean;
   // The Multi Server version the remote reports.
   release?: string;
   job?: Job;
 }
 
-export type Setup = 'installDsh' | 'installBridge' | 'updateBridge' | 'startDsh';
+export type Setup = 'installDsh' | 'installBridge' | 'updateBridge' | 'startDsh' | 'grantAccess';
 export const dshVersions = engines.dsh.split(' || ').reverse();
 
 export interface InstallOptions {
@@ -86,6 +96,7 @@ export interface DshConfig extends InstallOptions {
 export type SetupIntent =
   | { kind: 'installDsh'; options: InstallOptions }
   | { kind: 'configureDsh'; revision: string; options: Omit<InstallOptions, 'version'> & { version?: string } }
+  | { kind: 'grantAccess'; user: InstallOptions['user'] }
   | { kind: 'installBridge' | 'updateBridge' | 'startDsh' };
 
 export function canConfigure({ deployment, dsh }: Snapshot) {
@@ -147,6 +158,10 @@ export type PluginChange = {
   version?: string;
 };
 export type Maintenance = SetupIntent | PluginChange;
+export interface Elevation {
+  method: 'sudo' | 'su';
+  password: string;
+}
 export type Application = 'applied' | 'restart-required' | 'overridden';
 export interface Job {
   kind: Maintenance['kind'];
@@ -164,11 +179,80 @@ export interface Plugin {
   removable: boolean;
   updatable: boolean;
   broken: boolean;
+  settings?: string[];
+}
+
+interface SchemaNode {
+  type: string;
+  dict?: Record<string, number>;
+  list?: number[];
+  inner?: number;
+  value?: string | number;
+  meta?: { role?: string; hidden?: boolean; disabled?: boolean };
+}
+
+export interface PluginSection {
+  ns: string;
+  revision: number;
+  autoGenerate: boolean;
+  schema: { uid: number; refs: Record<number, SchemaNode> };
+  value: unknown;
+}
+
+interface PluginField {
+  path: string[];
+  type: string;
+  value: string;
+  options?: string[];
+}
+
+export function pluginFields(section: PluginSection) {
+  const fields: PluginField[] = [];
+  const { uid, refs } = section.schema ?? {};
+  if (!section.autoGenerate || !Number.isSafeInteger(section.revision) || !refs) return fields;
+  const editable = (node?: SchemaNode) =>
+    node &&
+    !node.meta?.hidden &&
+    !node.meta?.disabled &&
+    !['secret', 'password', 'credential-ref'].includes(node.meta?.role ?? '');
+  const scalar = (node: SchemaNode) => editable(node) && ['string', 'number', 'boolean'].includes(node.type);
+  let remaining = 512;
+
+  function visit(id: number, path: string[], value: unknown) {
+    const node = refs[id];
+    if (!editable(node) || path.length > 12) return;
+    if (node.type === 'object') {
+      for (const [key, child] of Object.entries(node.dict ?? {})) {
+        if (--remaining < 0) break;
+        const entry =
+          value && typeof value === 'object' && Object.hasOwn(value, key) ? Reflect.get(value, key) : undefined;
+        visit(child, [...path, key], entry);
+      }
+    } else if (path.length && scalar(node)) {
+      if (value == null || typeof value === node.type)
+        fields.push({ path, type: node.type, value: String(value ?? '') });
+    } else if (path.length && node.type === 'union' && Array.isArray(node.list) && node.list.length) {
+      const choices = node.list.map((ref) => refs[ref]);
+      const type = typeof choices[0]?.value;
+      if (
+        (value == null || typeof value === type) &&
+        ['string', 'number'].includes(type) &&
+        choices.every((item) => editable(item) && item.type === 'const' && typeof item.value === type)
+      )
+        fields.push({ path, type, value: String(value ?? ''), options: choices.map((item) => String(item.value)) });
+    } else if (path.length && node.type === 'array' && node.inner !== undefined && scalar(refs[node.inner])) {
+      const inner = refs[node.inner].type;
+      if (value == null || (Array.isArray(value) && value.every((item) => typeof item === inner)))
+        fields.push({ path, type: inner + '[]', value: JSON.stringify(value ?? []) });
+    }
+  }
+  visit(uid, [], section.value);
+  return fields;
 }
 
 // Jobs that change DSH itself. The DSH panel shows their progress in place of its status line.
 export function changesDsh({ kind }: Job) {
-  return ['installDsh', 'configureDsh', 'installBridge', 'updateBridge', 'startDsh'].includes(kind);
+  return ['installDsh', 'configureDsh', 'installBridge', 'updateBridge', 'startDsh', 'grantAccess'].includes(kind);
 }
 
 export function needsBridge({ dsh, plugins }: Snapshot) {
@@ -180,6 +264,7 @@ export function setupFor(snapshot: Snapshot): Setup | undefined {
   const { dsh, deployment } = snapshot;
   if (dsh === 'absent') return 'installDsh';
   if (deployment === 'desktop') return;
+  if (dsh === 'denied' && snapshot.runAs) return 'grantAccess';
   if (dsh === 'inactive' && deployment === 'oneclick') return 'startDsh';
   if (needsBridge(snapshot)) return 'installBridge';
   if (dsh === 'ready' && outdated(snapshot.release)) return 'updateBridge';
@@ -325,8 +410,9 @@ export interface Conversation {
 }
 
 type RemoteQuery =
-  | { action: 'catalog'; currentSessionId?: string }
+  | { action: 'catalog' }
   | { action: 'plugins' }
+  | { action: 'settings'; endpoint: 'settings/describe'; args: Record<string, never> }
   | { action: 'account'; client?: AccountClient }
   | { action: 'read'; workspaceId: string; sessionId: string; controls?: boolean; beforeSeq?: number };
 
@@ -359,7 +445,6 @@ export type RemoteCommand =
   // The local server sets origin to its end of the SSH tunnel.
   | { action: 'account'; change: 'signIn' | 'cancel' | 'signOut'; client: AccountClient; origin?: string }
   | (BridgeCall & { action: 'rpc' })
-  // A call from the host's Models settings, made against this server's DSH.
   | { action: 'settings'; endpoint: string; args: Record<string, unknown> }
   | RemoteQuery
   | (Address & { action: 'open'; create: boolean })
@@ -371,6 +456,7 @@ export type RemoteCommand =
   | (Address & { action: 'cancel' })
   | {
       action: 'send';
+      note?: string;
       workspaceId: string;
       sessionId?: string;
       mode?: 'queue' | 'steer';
@@ -414,15 +500,16 @@ export interface InspectOptions {
 export type Query =
   | { action: 'list' }
   | ({ action: 'inspect'; id: string } & InspectOptions)
-  | { action: 'dshConfig'; id: string }
+  | { action: 'dshConfig'; id: string; elevation?: Elevation }
   | { action: 'remote'; id: string; command: RemoteQuery };
 
 export type Command =
   | Query
   | { action: 'remote'; id: string; command: RemoteCommand }
-  | { action: 'manage'; id: string; intent: Maintenance }
+  | { action: 'manage'; id: string; intent: Maintenance; elevation?: Elevation }
   | { action: 'sshFingerprint'; address: string }
-  | { action: 'sshConnect'; address: string; fingerprint: string; login: SshLogin }
+  | { action: 'sshConnect'; address: string; fingerprint: string; login: SshLogin; note?: string }
+  | { action: 'setNote'; id: string; note: string }
   | { action: 'remove'; id: string };
 
 const errors = [
@@ -455,6 +542,8 @@ const errors = [
   'configSave',
   'staleConfig',
   'sudo',
+  'sudoAuth',
+  'rootAuth',
   'pnpm',
   'bridge',
   'service',

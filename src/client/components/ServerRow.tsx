@@ -24,6 +24,7 @@ export function ServerRow({ server, onOpen }: { server: Server; onOpen: () => vo
   const dsh = data?.dsh;
   const tag = dsh === 'ready' ? text.dsh.name : dsh && dsh !== 'absent' && dsh !== 'self' && text.dsh.status[dsh];
   const address = shortAddress(server.address);
+  const title = server.note ? `${server.note}（${address}）` : address;
   const { cpu, memory, disk, download } = data?.resources ?? {};
   // The same four readings, in the same order, as the status panel's sidebar summary.
   const readings: [label: string, value?: number, reading?: string][] = [
@@ -36,8 +37,8 @@ export function ServerRow({ server, onOpen }: { server: Server; onOpen: () => vo
     <Button className="item server" onClick={onOpen}>
       <span className="row">
         <IconTerminalOutlineRegular size={16} />
-        <Tooltip label={server.address} onlyWhenClipped side="top" portal>
-          <span className="address grow">{address}</span>
+        <Tooltip label={server.note ? title : server.address} onlyWhenClipped side="top" portal>
+          <span className="address grow">{title}</span>
         </Tooltip>
         {tag && (
           <Tag tone="neutral" className="server-tag">

@@ -10,10 +10,9 @@ import {
 
 import { ungroupedId, type Server, type Session, type Workspace } from '../../shared';
 import type { WorkspaceMenu, WorkspaceTarget } from '../context';
-import { shortAddress } from '../lib/format';
 import { activate } from '../lib/keys';
-import type { Navigation, Target } from '../lib/navigation';
-import { text, workspaceTitle } from '../locale';
+import { workspaceTarget, type Navigation, type Target } from '../lib/navigation';
+import { text } from '../locale';
 import { SessionRow } from './SessionRow';
 
 interface Props {
@@ -33,21 +32,25 @@ export function WorkspaceGroup({ css, server, selected, navigation, workspace, m
   const { getTriggerProps } = menu.useContextMenu();
   const target =
     workspace.id === ungroupedId ? undefined : { kind: 'dsh-multi-server.workspace' as const, value: actions };
-  const title = target ? workspaceTitle(workspace.title) : menu.t('group.ungrouped');
-  const address = shortAddress(server.address);
+  const destination = workspaceTarget(server, workspace);
+  const { address } = destination;
+  const title = target ? destination.workspace : menu.t('group.ungrouped');
   const label = text.workspace.remote + ' ' + address;
   const active = selected?.id === server.id && selected.workspaceId === workspace.id;
   const slot = active ? css.slot + ' ' + css.folderActive : css.slot;
 
-  function open(session?: Session) {
-    navigation.open({
-      id: server.id,
-      address,
-      workspaceId: workspace.id,
-      workspace: title,
-      sessionId: session?.id,
-      title: session ? session.title || text.session.untitled : text.session.create,
-    });
+  const blank = active && selected.blank && selected.sessionId;
+  const sessions =
+    blank && !workspace.sessions.some((item) => item.id === blank)
+      ? [{ id: blank, title: menu.t('session.new'), blank: true as const }, ...workspace.sessions]
+      : workspace.sessions;
+
+  function open(session?: Pick<Session, 'id' | 'title'>) {
+    navigation.open(
+      session
+        ? { ...destination, workspace: title, sessionId: session.id, title: session.title || text.session.untitled }
+        : destination,
+    );
     setExpanded(true);
   }
 
@@ -102,7 +105,7 @@ export function WorkspaceGroup({ css, server, selected, navigation, workspace, m
         </span>
       </div>
       {expanded &&
-        workspace.sessions.map((session) => (
+        sessions.map((session) => (
           <SessionRow
             key={session.id}
             css={css}

@@ -18,7 +18,7 @@ interface Props extends DirectoryFlowProps {
 }
 
 export function DirectoryChoice({ Local, navigation, ...flow }: Props) {
-  const [servers] = React.useState(() => Array.from(navigation.servers.values()));
+  const [servers] = React.useState(() => Array.from(navigation.servers().values()));
   const [selected, setSelected] = React.useState<Server | 'local'>();
   const anchor = React.useRef(
     document.querySelector<HTMLElement>('[data-sidebar-workspace-header] button[aria-keyshortcuts$="O" i]') ??
@@ -39,7 +39,7 @@ export function DirectoryChoice({ Local, navigation, ...flow }: Props) {
     <Menu
       open
       anchor={null}
-      anchorRef={anchor}
+      anchorRef={flow.anchorRef ?? anchor}
       portal
       align="end"
       items={items}

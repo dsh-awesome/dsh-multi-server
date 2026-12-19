@@ -6,6 +6,7 @@ import {
   IconPauseOutlineRegular,
   IconPlusOutlineRegular,
   IconRefreshOutlineRegular,
+  IconSettingsOutlineRegular,
   IconShieldOutlineRegular,
   IconTrashOutlineRegular,
   IconWarningOutlineRegular,
@@ -20,6 +21,7 @@ import { text } from '../locale';
 import { Callout } from './Callout';
 import { Loading } from './Loading';
 import { ManageDialog } from './ManageDialog';
+import { PluginSettingsDialog } from './PluginSettingsDialog';
 
 interface Props {
   server: Server;
@@ -66,6 +68,7 @@ export function PluginList(props: Props) {
     data: { job },
   } = props;
   const [intent, choose] = React.useState<PluginChange>();
+  const [editing, edit] = React.useState<{ name: string; sections: string[] }>();
   const [expanded, setExpanded] = React.useState(false);
   const { data, error, refresh } = useQuery<Plugin[]>({ action: 'remote', id, command: { action: 'plugins' } }, 60000);
   const busy = job?.state === 'running';
@@ -77,18 +80,10 @@ export function PluginList(props: Props) {
     refresh();
   }, [completed, refresh]);
 
-  function actionButton(kind: 'update' | 'remove', name: string) {
-    const Icon = kind === 'update' ? IconDownloadOutlineRegular : IconTrashOutlineRegular;
-    const label = text.actions[kind].label;
+  function actionButton(name: string, label: string, Icon: typeof IconDownloadOutlineRegular, onClick: () => void) {
     return (
       <Tooltip label={label} portal>
-        <Button
-          size="sm"
-          className="tool-button"
-          aria-label={label + ' ' + name}
-          disabled={busy}
-          onClick={() => choose({ kind, name })}
-        >
+        <Button size="sm" className="tool-button" aria-label={label + ' ' + name} disabled={busy} onClick={onClick}>
           <Icon size={16} />
         </Button>
       </Tooltip>
@@ -121,7 +116,7 @@ export function PluginList(props: Props) {
       {error && <Callout state="alert" message={text.errors[error]} onRetry={refresh} />}
       {!data && !error && <Loading label={text.common.loading} />}
       {data?.length === 0 && <p className="note">{text.plugins.empty}</p>}
-      {shown?.map(({ name, version, icon, enabled, locked, removable, updatable, broken }) => (
+      {shown?.map(({ name, version, icon, enabled, locked, removable, updatable, broken, settings }) => (
         <div key={name} className="row plugin">
           <PluginIcon key={icon} src={icon} />
           <Tooltip label={name} onlyWhenClipped side="top" portal>
@@ -140,8 +135,18 @@ export function PluginList(props: Props) {
             status('locked')
           ) : (
             <div className="row plugin-actions">
-              {updatable && actionButton('update', name)}
-              {removable && actionButton('remove', name)}
+              {!!settings?.length &&
+                actionButton(name, text.plugins.settings, IconSettingsOutlineRegular, () =>
+                  edit({ name, sections: settings }),
+                )}
+              {updatable &&
+                actionButton(name, text.actions.update.label, IconDownloadOutlineRegular, () =>
+                  choose({ kind: 'update', name }),
+                )}
+              {removable &&
+                actionButton(name, text.actions.remove.label, IconTrashOutlineRegular, () =>
+                  choose({ kind: 'remove', name }),
+                )}
               <Switch
                 checked={enabled}
                 label={name}
@@ -159,6 +164,7 @@ export function PluginList(props: Props) {
           </Button>
         </div>
       )}
+      {editing && <PluginSettingsDialog {...editing} server={props.server} close={() => edit(undefined)} />}
       {intent && <ManageDialog {...props} intent={intent} close={() => choose(undefined)} />}
     </div>
   );

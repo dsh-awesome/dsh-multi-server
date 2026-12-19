@@ -1,28 +1,54 @@
-import { name, type Server } from '../../shared';
+import { name, type Server, type Workspace } from '../../shared';
+import { text, workspaceTitle } from '../locale';
+import { shortAddress } from './format';
 import { newRequestId } from './request';
 import { createGateway } from './gateway';
 import type { ClientContext, Reference } from '../context';
 
-export interface Target {
+interface Destination {
   id: string;
   address: string;
   workspaceId: string;
   workspace: string;
-  sessionId: string;
-  create: boolean;
+  sessionId?: string;
   title: string;
+}
+
+export interface Target extends Destination {
+  key: string;
+  blank: boolean;
+}
+
+export function workspaceTarget(server: Server, workspace: Pick<Workspace, 'id' | 'title'>) {
+  return {
+    id: server.id,
+    address: shortAddress(server.address),
+    workspaceId: workspace.id,
+    workspace: workspaceTitle(workspace.title),
+    title: text.session.create,
+  };
 }
 
 export function createNavigation(ctx: ClientContext) {
   const { layout } = ctx;
-  const servers = new Map<string, Server>();
+  let servers = new Map<string, Server & { workspaces: Workspace[] }>();
   let view: Reference | undefined;
   let current: Target | null = null;
   const changes = new EventTarget();
   const active = () => layout.panelInfo.getSnapshot().activePanelId === name;
 
   return {
-    servers,
+    servers: () => servers,
+    onServers(update: () => void) {
+      changes.addEventListener('servers', update);
+      return () => changes.removeEventListener('servers', update);
+    },
+    setWorkspaces(server: Server, workspaces?: Workspace[]) {
+      servers = new Map(servers);
+      if (workspaces) servers.set(server.id, { ...server, workspaces });
+      else servers.delete(server.id);
+      changes.dispatchEvent(new Event('servers'));
+    },
     route: createGateway(ctx),
     view: () => view,
     onView(update: () => void) {
@@ -47,18 +73,24 @@ export function createNavigation(ctx: ClientContext) {
         changes.removeEventListener('select', notify);
       };
     },
-    open(target: Omit<Target, 'sessionId' | 'create'> & { sessionId?: string }) {
-      current = { ...target, sessionId: target.sessionId ?? newRequestId(), create: !target.sessionId };
+    open(target: Destination) {
+      if (
+        active() &&
+        current?.id === target.id &&
+        current.workspaceId === target.workspaceId &&
+        (target.sessionId ? target.sessionId === current.sessionId : current.blank)
+      )
+        return;
+      current = { ...target, key: newRequestId(), blank: !target.sessionId };
       if (!active()) layout.selectPanel(name);
       changes.dispatchEvent(new Event('select'));
     },
-    updateSession(target: Target, workspaceId: string, workspace: string, title = target.title) {
-      if (
-        current !== target ||
-        (current.workspaceId === workspaceId && current.workspace === workspace && current.title === title)
-      )
-        return;
-      current = { ...current, workspaceId, workspace, title };
+    updateSession(
+      target: Target,
+      patch: Partial<Pick<Target, 'workspaceId' | 'workspace' | 'sessionId' | 'title' | 'blank'>>,
+    ) {
+      if (current?.key !== target.key) return;
+      current = { ...current, ...patch };
       changes.dispatchEvent(new Event('select'));
     },
     back() {

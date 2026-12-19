@@ -13,16 +13,17 @@ import { text } from '../locale';
 
 interface Props {
   css: Record<string, string>;
-  session: Session;
+  session: Session | { id: string; title: string; blank: true };
   selected: boolean;
   address: string;
-  open: (session: Session) => void;
+  open: (session: Pick<Session, 'id' | 'title'>) => void;
 }
 
 export function SessionRow({ css, session, selected, address, open }: Props) {
   const ref = React.useRef<HTMLSpanElement>(null);
   const marquee = useHoverMarquee(ref);
   const title = session.title || text.session.untitled;
+  const blank = 'blank' in session;
   return (
     <Tooltip label={title + ' · ' + address} side="bottom" delayMs={500} portal>
       <div
@@ -34,11 +35,11 @@ export function SessionRow({ css, session, selected, address, open }: Props) {
         onKeyDown={activate}
         {...marquee}
       >
-        <span className={css.slot}>{session.running && <StateDot state="ongoing" />}</span>
+        <span className={css.slot}>{!blank && session.running && <StateDot state="ongoing" />}</span>
         <MarqueeText ref={ref} className={css.title}>
           {title}
         </MarqueeText>
-        <span className={css.time}>{text.session.time(relativeTime(session.updatedAt, Date.now()))}</span>
+        {!blank && <span className={css.time}>{text.session.time(relativeTime(session.updatedAt, Date.now()))}</span>}
       </div>
     </Tooltip>
   );

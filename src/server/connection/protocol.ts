@@ -128,6 +128,8 @@ export function validReply<C extends RemoteCommand>(command: C, value: unknown):
             typeof item.name === 'string' &&
             (item.version === undefined || typeof item.version === 'string') &&
             (item.icon === undefined || typeof item.icon === 'string') &&
+            (item.settings === undefined ||
+              (Array.isArray(item.settings) && item.settings.every((id) => typeof id === 'string'))) &&
             ['enabled', 'broken', 'locked', 'removable', 'updatable'].every((key) => typeof item[key] === 'boolean'),
         )
       );

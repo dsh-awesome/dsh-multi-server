@@ -1,14 +1,16 @@
 import * as React from 'react';
 import { Button, IconChevronLeftOutlineMedium, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client';
 
-import { changesDsh, needsBridge, type Server, type Snapshot } from '../../shared';
+import { changesDsh, needsBridge, noteLimit, type Maintenance, type Server, type Snapshot } from '../../shared';
 import { ActionDialog } from '../components/ActionDialog';
 import { Callout } from '../components/Callout';
 import { DshPanel } from '../components/DshPanel';
+import { Field } from '../components/Field';
 import { Loading } from '../components/Loading';
 import { PluginList } from '../components/PluginList';
 import { Resources } from '../components/Resources';
-import { useAction } from '../hooks/use-request';
+import { RootPasswordDialog } from '../components/RootPasswordDialog';
+import { useAction, useMaintenance } from '../hooks/use-request';
 import { useSnapshot } from '../hooks/use-snapshot';
 import { duration, shortAddress } from '../lib/format';
 import { text } from '../locale';
@@ -23,11 +25,14 @@ interface Props {
 const dismissed = new Set<string>();
 
 export function ServerDetail({ server, onBack, reload }: Props) {
+  const [note, setNote] = React.useState<string>();
+  const [submitted, setSubmitted] = React.useState<{ intent: Maintenance; started: number }>();
   const [removing, setRemoving] = React.useState(false);
   const [, rerender] = React.useReducer((n: number) => n + 1, 0);
   const { id } = server;
   const address = shortAddress(server.address);
   const { data, error, refresh, accept } = useSnapshot(id, true);
+  const root = useMaintenance(id, onStarted);
   const action = useAction();
   const retry = useAction();
   const [pluginsOpen, setPluginsOpen] = React.useState(false);
@@ -40,6 +45,11 @@ export function ServerDetail({ server, onBack, reload }: Props) {
         [text.system.loadAverage, data.resources.load],
       ].filter(([, value]) => value)
     : [];
+
+  function onStarted(intent: Maintenance, started: number) {
+    setSubmitted({ intent, started });
+    refresh();
+  }
 
   async function reconnect() {
     const snapshot = await retry.run<Snapshot>({ action: 'inspect', id, history: true, retry: true });
@@ -77,6 +87,22 @@ export function ServerDetail({ server, onBack, reload }: Props) {
         dismissed.add(finished);
         rerender();
       };
+      if (
+        submitted?.started === job.started &&
+        (job.error === 'sudo' || job.error === 'sudoAuth' || job.error === 'rootAuth')
+      ) {
+        return (
+          <RootPasswordDialog
+            key={finished}
+            title={text.actions[job.kind].label}
+            server={address}
+            pending={root.pending}
+            error={root.error ?? (job.error === 'sudo' ? undefined : job.error)}
+            onCancel={dismiss}
+            onConfirm={(elevation) => root.submit(submitted.intent, elevation)}
+          />
+        );
+      }
       if (job.state === 'applied') {
         return <Callout state="done" message={text.actions[job.kind].applied} onDismiss={dismiss} />;
       }
@@ -99,11 +125,43 @@ export function ServerDetail({ server, onBack, reload }: Props) {
         <div className="grow">
           <h1>{data?.name || address}</h1>
           {data?.name && data.name !== address && <span className="muted">{address}</span>}
+          {server.note && <p className="muted">{server.note}</p>}
         </div>
+        <Button size="sm" variant="outline" onClick={() => setNote(server.note ?? '')}>
+          {text.ssh.note}
+        </Button>
         <Button size="sm" variant="outline" disabled={data?.job?.state === 'running'} onClick={() => setRemoving(true)}>
           {text.ssh.remove}
         </Button>
       </header>
+      {note !== undefined && (
+        <ActionDialog
+          title={address}
+          confirmLabel={text.ssh.save}
+          disabled={note.trim() === (server.note ?? '')}
+          pending={action.pending}
+          error={action.error}
+          onCancel={() => {
+            action.clearError();
+            setNote(undefined);
+          }}
+          onConfirm={async () => {
+            if (!(await action.run({ action: 'setNote', id, note }))) return;
+            setNote(undefined);
+            reload();
+          }}
+        >
+          <Field
+            initialFocus
+            label={text.ssh.note}
+            placeholder={text.ssh.notePlaceholder}
+            maxLength={noteLimit}
+            value={note}
+            disabled={action.pending}
+            onChange={setNote}
+          />
+        </ActionDialog>
+      )}
       {removing && (
         <ActionDialog
           danger
@@ -112,7 +170,10 @@ export function ServerDetail({ server, onBack, reload }: Props) {
           confirmLabel={text.ssh.remove}
           pending={action.pending}
           error={action.error}
-          onCancel={() => setRemoving(false)}
+          onCancel={() => {
+            action.clearError();
+            setRemoving(false);
+          }}
           onConfirm={remove}
         />
       )}
@@ -120,7 +181,7 @@ export function ServerDetail({ server, onBack, reload }: Props) {
       {!data && !error && <Loading label={text.ssh.connecting} />}
       {data && (
         <div className="resources">
-          <DshPanel server={server} data={data} refresh={refresh} />
+          <DshPanel server={server} data={data} refresh={onStarted} />
           <Resources data={data.resources} history={data.history ?? []} />
           {data.plugins && (
             <details className="card plugin-panel" onToggle={(event) => setPluginsOpen(event.currentTarget.open)}>

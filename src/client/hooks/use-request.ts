@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { Command, ErrorCode, Maintenance, Query } from '../../shared';
+import type { Command, Elevation, ErrorCode, Job, Maintenance, Query } from '../../shared';
 import { errorCode, request } from '../lib/request';
 
 export function useAction() {
@@ -28,12 +28,15 @@ export function useAction() {
   return { run, pending, error, clearError: () => setError(undefined) };
 }
 
-export function useMaintenance(id: string, refresh: () => void, close: () => void) {
+export type OnStarted = (intent: Maintenance, started: number) => void;
+
+export function useMaintenance(id: string, refresh: OnStarted, close?: () => void) {
   const { run, pending, error } = useAction();
-  async function submit(intent: Maintenance) {
-    if (!(await run({ action: 'manage', id, intent }))) return;
-    refresh();
-    close();
+  async function submit(intent: Maintenance, elevation?: Elevation) {
+    const job = await run<Job>({ action: 'manage', id, intent, elevation });
+    if (!job) return;
+    refresh(intent, job.started);
+    close?.();
   }
   return { submit, pending, error };
 }

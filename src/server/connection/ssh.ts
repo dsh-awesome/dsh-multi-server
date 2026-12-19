@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:net';
 import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { Client, type AnyAuthMethod, type ConnectConfig } from 'ssh2';
+import { Client, type AnyAuthMethod, type ClientChannel, type ConnectConfig } from 'ssh2';
 
 import { messageLimit, type SshLogin } from '../../shared';
 import { sshAddress } from '../config/ssh';
@@ -101,7 +101,12 @@ export function dial(address: string, signal: AbortSignal, access: Access) {
   return connect(address, signal, access) as Promise<Client>;
 }
 
-export function execute(client: Client, command: string, signal: AbortSignal, input = '') {
+export function execute(
+  client: Client,
+  command: string,
+  signal: AbortSignal,
+  input: string | ((stream: ClientChannel) => void) = '',
+) {
   signal.throwIfAborted();
   return new Promise<{ exitCode: number | null; signal?: string; stdout: string; stderr: string; truncated: boolean }>(
     (resolve, reject) => {
@@ -150,7 +155,8 @@ export function execute(client: Client, command: string, signal: AbortSignal, in
           if (typeof exitCode === 'number' || signal) resolve({ exitCode, signal, stdout, stderr, truncated });
           else reject(new ServerError('operation'));
         });
-        stream.end(input);
+        if (typeof input === 'string') stream.end(input);
+        else input(stream);
       });
     },
   );

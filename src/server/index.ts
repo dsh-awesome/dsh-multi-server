@@ -34,9 +34,9 @@ function run(manager: Manager, command: Command) {
     case 'remove':
       return manager.remove(command.id);
     case 'manage':
-      return manager.manage(command.id, command.intent);
+      return manager.manage(command.id, command.intent, command.elevation);
     case 'dshConfig':
-      return manager.dshConfig(command.id);
+      return manager.dshConfig(command.id, command.elevation);
     case 'remote':
       check(command.command && !['pluginChange', 'workspaceList'].includes(command.command.action));
       if (command.command.action === 'workspaceChange')
@@ -45,7 +45,9 @@ function run(manager: Manager, command: Command) {
     case 'sshFingerprint':
       return manager.fingerprint(command.address);
     case 'sshConnect':
-      return manager.connect(command.address, command.fingerprint, command.login);
+      return manager.connect(command.address, command.fingerprint, command.login, command.note);
+    case 'setNote':
+      return manager.setNote(command.id, command.note);
     default:
       throw new ServerError('invalid');
   }

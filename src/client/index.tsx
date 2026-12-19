@@ -1,14 +1,21 @@
 import * as React from 'react';
 import { IconHubOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client';
 
-import { conversationSlot, name, serversPanel } from '../shared';
+import { conversationSlot, name, serversPanel, ungroupedId } from '../shared';
 import { DirectoryChoice } from './components/DirectoryChoice';
 import { RemoteWorkspaces } from './components/RemoteWorkspaces';
 import { Rightbar } from './components/Rightbar';
 import { RightbarSeat } from './components/RightbarSeat';
-import type { ClientContext, DirectoryFlowProps, PanelProps, RightbarProps, WorkspaceMenu } from './context';
+import type {
+  ClientContext,
+  DirectoryFlowProps,
+  PanelProps,
+  RightbarProps,
+  WorkspaceMenu,
+  WorkspacePickerProps,
+} from './context';
 import { bindModels } from './lib/models';
-import { createNavigation } from './lib/navigation';
+import { createNavigation, workspaceTarget } from './lib/navigation';
 import { wrapSlot } from './lib/slots';
 import { bindLocale, localized, text } from './locale';
 import { RemoteSession } from './pages/RemoteSession';
@@ -43,12 +50,48 @@ export function apply(ctx: ClientContext) {
   wrapSlot<{ sessionId: string }>(ctx, 'rightbar.session', (Seat) => (props) => (
     <RightbarSeat {...props} Seat={Seat} navigation={navigation} slots={ctx.slots} />
   ));
-  wrapSlot<DirectoryFlowProps>(
-    ctx,
-    'sidebar.workspaces.directoryFlow',
-    (Local) => (flow) =>
-      flow.open ? <DirectoryChoice {...flow} Local={Local} navigation={navigation} /> : <Local {...flow} />,
-  );
+  for (const slot of ['sidebar.workspaces.directoryFlow', 'conversation.hero.workspace.directoryFlow']) {
+    wrapSlot<DirectoryFlowProps>(
+      ctx,
+      slot,
+      (Local) => (flow) =>
+        flow.open ? <DirectoryChoice {...flow} Local={Local} navigation={navigation} /> : <Local {...flow} />,
+    );
+  }
+  wrapSlot<WorkspacePickerProps>(ctx, 'conversation.hero.workspace', (Picker) => (props) => {
+    const local = props.useWorkspaces((state) => state);
+    const servers = React.useSyncExternalStore(navigation.onServers, navigation.servers);
+    const remote = new Map<string, ReturnType<typeof workspaceTarget>>();
+    const items = [...local.items];
+    if (props.open) {
+      for (const server of servers.values()) {
+        for (const workspace of server.workspaces) {
+          if (workspace.id === ungroupedId) continue;
+          const target = workspaceTarget(server, workspace);
+          const workspaceId = server.id + '/' + workspace.id;
+          remote.set(workspaceId, target);
+          items.push({
+            workspaceId,
+            title: target.workspace + ' · ' + target.address,
+            path: server.note || target.address,
+          });
+        }
+      }
+    }
+    return (
+      <Picker
+        {...props}
+        useWorkspaces={(select) => select({ ...local, items })}
+        onPick={(id) => {
+          const target = remote.get(id);
+          if (!target) return props.onPick(id);
+          props.onClose();
+          navigation.open(target);
+        }}
+        renderSlot={(slot, flow) => props.renderSlot(slot, { ...flow, anchorRef: props.anchorRef })}
+      />
+    );
+  });
 
   ctx.slots.inject('main', () =>
     ctx.slots.register(

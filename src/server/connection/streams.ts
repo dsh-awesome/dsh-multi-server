@@ -1,4 +1,4 @@
-import type { Client, ClientChannel } from 'ssh2';
+import type { Client } from 'ssh2';
 import { WebSocket, WebSocketServer } from 'ws';
 
 import { streamPath, type BridgeCall } from '../../shared';
@@ -7,6 +7,7 @@ import type { Manager } from '../manager';
 import { check, ServerError } from '../errors';
 import { streamCommand } from './gateway';
 import { maxRequest } from './protocol';
+import { openChannel, type Endpoint } from './remote';
 
 export function registerStreams(ctx: HostContext, manager: Manager) {
   const server = new WebSocketServer({ noServer: true, maxPayload: maxRequest });
@@ -42,30 +43,14 @@ export function registerStreams(ctx: HostContext, manager: Manager) {
   });
 }
 
-export async function forwardStream(
-  client: Client,
-  endpoint: { id: string; path: string },
-  command: BridgeCall,
-  ws: WebSocket,
-) {
+export async function forwardStream(client: Client, endpoint: Endpoint, command: BridgeCall, ws: WebSocket) {
   const header = JSON.stringify({ target: endpoint.id, action: 'stream', command });
   check(Buffer.byteLength(header) < maxRequest, 'limit');
-  const channel = await new Promise<ClientChannel>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      ws.close(1011);
-      reject(new ServerError('timeout'));
-    }, 10000);
-    client.openssh_forwardOutStreamLocal(endpoint.path, (err, channel) => {
-      clearTimeout(timer);
-      if (err) return reject(err);
-      if (ws.readyState !== WebSocket.OPEN) {
-        channel.close();
-        reject(new ServerError('offline'));
-        return;
-      }
-      resolve(channel);
-    });
-  });
+  const channel = await openChannel(client, endpoint.path, AbortSignal.timeout(15000));
+  if (ws.readyState !== WebSocket.OPEN) {
+    channel.close();
+    throw new ServerError('offline');
+  }
   const close = () => channel.close();
   ws.once('close', close);
   try {

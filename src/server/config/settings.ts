@@ -1,11 +1,17 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-import { name, type Server, type SshLogin } from '../../shared';
+import { name, type Elevation, type InstallOptions, type Server, type SshLogin } from '../../shared';
 import type { Credentials } from '../context';
 import { check, ServerError } from '../errors';
 import { checkLogin, isFingerprint, sshAddress } from './ssh';
 
+export interface DshAccess {
+  user: InstallOptions['user'];
+  elevation?: Elevation;
+}
+
 export interface SavedServer extends Server {
+  access?: DshAccess;
   login: SshLogin;
 }
 

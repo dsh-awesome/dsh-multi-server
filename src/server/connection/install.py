@@ -20,6 +20,7 @@ from pathlib import Path
 HOME = Path.home()
 ROOT = os.geteuid() == 0
 ONECLICK = Path("/etc/systemd/system/dsh-web.service")
+DSHCTL = Path("/usr/local/bin/dshctl")
 ONECLICK_COMMIT = "7899e527a27e7e24097c2ea132af2c1086b457ff"
 ONECLICK_SHA256 = "1a9a26f31006c6d3408ea252920740e13fc518b1aaa97564dfd53dab7fe25bc0"
 ONECLICK_URL = f"https://raw.githubusercontent.com/dsh-awesome/dsh-oneclick/{ONECLICK_COMMIT}/dsh.sh"
@@ -66,9 +67,11 @@ def deploy(task):
         require(not ONECLICK.exists(), "conflict")
     else:
         require(ONECLICK.is_file() and ONECLICK.read_text().startswith("# Managed by dsh-oneclick\n"), "configRead")
-    bash = ("/bin/bash", "-s", "--")
-    if task["kind"] == "dshConfig":
-        return run(*bash, "--show-config", script=fetch_oneclick(), capture=True, error="configRead")
+        require(DSHCTL.is_file() and not DSHCTL.is_symlink(), "configRead")
+        info = DSHCTL.stat()
+        require(info.st_uid == 0 and not info.st_mode & 0o022, "configRead")
+        if task["kind"] == "dshConfig":
+            return run(DSHCTL, "--show-config", capture=True, error="configRead")
     options = task["options"]
     user, domain, https, version = options["user"], options["domain"], options["https"], options.get("version")
     args = ["--silent", "--user", user]
@@ -79,21 +82,23 @@ def deploy(task):
         args.extend(["--configure", "--if-match", task["revision"]])
     if version:
         args.extend(["--version", version])
-    # Reuse the same verified bytes for readback, even if the network goes down during the restart.
-    script = fetch_oneclick()
-    run(*bash, *args, script=script, error="oneclick" if fresh else "configSave")
-    if not fresh:
-        saved = json.loads(run(*bash, "--show-config", script=script, capture=True, error="configRead"))
+    if fresh:
+        run("/bin/bash", "-s", "--", *args, script=fetch_oneclick(), error="oneclick")
+    else:
+        run(DSHCTL, *args, error="configSave")
+        saved = json.loads(run(DSHCTL, "--show-config", capture=True, error="configRead"))
         require(all(saved.get(k) == v for k, v in options.items()), "configSave")
 
 
-def oneclick():
+def oneclick(expected=None):
     # The unit names the release's dsh and the service account; nothing else in it is needed here.
     unit = ONECLICK.read_text()
     match = re.search(r"^Environment=DSH_BIN=(/opt/dsh-web/releases/[0-9a-f]+/node_modules/.bin/dsh)$", unit, re.M)
     user = re.search(r"^User=(root|dsh-web)$", unit, re.M)
     require(unit.startswith("# Managed by dsh-oneclick\n") and match and user, "conflict")
+    require(expected is None or expected == user[1], "access")
     account = pwd.getpwnam(user[1])
+    require((account.pw_uid == 0) == (user[1] == "root"), "access")
     require(os.geteuid() in (0, account.pw_uid), "access")
     if ROOT and account.pw_uid:
         os.setgroups([])
@@ -103,6 +108,34 @@ def oneclick():
     os.environ.update(HOME=str(DATA), DSH_HOME=str(DATA / ".dsh"), PATH="/opt/dsh-web/node/bin:/usr/bin:/bin")
     os.chdir(DATA)
     return match[1]
+
+
+def relay(user):
+    import select
+    import socket
+
+    oneclick(user)
+    profile = DATA / ".dsh/profiles/web"
+    path = profile / ".dsh-multi-server/control.sock"
+    with socket.socket(socket.AF_UNIX) as sock:
+        try:
+            require(path.stat().st_uid == os.geteuid(), "access")
+            sock.connect(str(path))
+        except (FileNotFoundError, ConnectionRefusedError):
+            installed = (profile / "node_modules/@dsh-awesome/dsh-multi-server/package.json").is_file()
+            print(json.dumps({"state": "inactive" if installed else "missing"}), flush=True)
+            return
+        print('{"state":"ready"}', flush=True)
+        while True:
+            for source in select.select([0, sock], [], [])[0]:
+                data = os.read(0, 65536) if source == 0 else sock.recv(65536)
+                if not data:
+                    return
+                if source == 0:
+                    sock.sendall(data)
+                else:
+                    sys.stdout.buffer.write(data)
+                    sys.stdout.buffer.flush()
 
 
 def add_bridge(cli, files):

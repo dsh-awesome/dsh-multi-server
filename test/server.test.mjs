@@ -48,7 +48,6 @@ test('ungrouped sessions remain accessible after removing and re-adding the dire
   const [project, group] = await catalog();
   assert.equal(project.title, '站点');
   assert.equal(local.workspace.title, 'Project');
-  assert.equal((await call({ action: 'catalog', currentSessionId: 'draft' }))[1].sessions.length, 2);
   assert.deepEqual(
     group.sessions.map((item) => item.id),
     ['loose'],

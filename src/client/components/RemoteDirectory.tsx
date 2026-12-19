@@ -3,10 +3,9 @@ import * as React from 'react';
 import type { RemoteReply, Server, WorkspaceCommand } from '../../shared';
 import type { DirectoryFlowProps } from '../context';
 import { useAction } from '../hooks/use-request';
-import { shortAddress } from '../lib/format';
-import type { Navigation } from '../lib/navigation';
+import { workspaceTarget, type Navigation } from '../lib/navigation';
 import { request } from '../lib/request';
-import { text, workspaceTitle } from '../locale';
+import { text } from '../locale';
 import { ActionDialog } from './ActionDialog';
 import { Field } from './Field';
 
@@ -49,13 +48,7 @@ export function RemoteDirectory({ server, navigation, flow }: Props) {
     if (!workspace) return;
     flow.onCancel();
     navigation.refresh();
-    navigation.open({
-      id,
-      address: shortAddress(address),
-      workspaceId: workspace.id,
-      workspace: workspaceTitle(workspace.title),
-      title: text.session.create,
-    });
+    navigation.open(workspaceTarget(server, workspace));
   }
   if (manual || error)
     return (

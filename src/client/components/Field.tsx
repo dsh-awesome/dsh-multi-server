@@ -7,6 +7,7 @@ interface Props {
   label: string;
   value: string;
   placeholder: string;
+  type?: 'password';
   maxLength?: number;
   initialFocus?: boolean | 'select';
   disabled: boolean;
@@ -14,13 +15,14 @@ interface Props {
   onChange(value: string): void;
 }
 
-export function Field({ label, value, placeholder, maxLength, initialFocus, disabled, error, onChange }: Props) {
+export function Field({ label, type, value, placeholder, maxLength, initialFocus, disabled, error, onChange }: Props) {
   const id = React.useId();
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
       <Input
         id={id}
+        type={type}
         data-modal-autofocus={initialFocus && !disabled && !isMobileDevice() ? '' : undefined}
         value={value}
         onFocus={initialFocus === 'select' ? (event) => event.target.select() : undefined}

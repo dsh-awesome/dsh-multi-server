@@ -1,5 +1,5 @@
-import type { Application, Plugin, PluginChange } from '../shared';
-import type { ChangeResult, PluginManager } from './context';
+import { pluginFields, type Application, type Plugin, type PluginChange } from '../shared';
+import type { ChangeResult, PluginManager, PluginSettings } from './context';
 import { check, ServerError } from './errors';
 
 // Remote changes must not cut off remote access or sign-in.
@@ -9,15 +9,27 @@ const protectedNames = new Set([
   '@deepseek-ai/dsh-plugin-manager',
 ]);
 
-export async function listPlugins(manager: PluginManager): Promise<Plugin[]> {
+export async function listPlugins(manager: PluginManager, settings?: PluginSettings): Promise<Plugin[]> {
   const bundles = await manager.listBundles();
-  // Return display fields only: installation sources, diagnostics and paths stay on the server.
+  const editable = new Set(
+    settings?.writable
+      ? settings
+          .describe({ redactSecrets: true })
+          .filter((section) => pluginFields(section).length)
+          .map((section) => section.ns)
+      : [],
+  );
   return bundles
     .filter((b) => b.installed || b.optional)
     .map((b) => {
       const locked = !!b.readOnlyReason || protectedNames.has(b.name);
+      const sections =
+        editable.size && b.enabled && !locked && !b.error
+          ? b.rows.map((row) => row.rowId).filter((id) => editable.has(id))
+          : [];
       return {
         name: b.name,
+        settings: sections.length ? sections : undefined,
         version: b.version,
         icon: b.meta?.icon,
         enabled: b.enabled,

@@ -5,6 +5,7 @@ import type {
   Attachment,
   ChatEvent,
   Model,
+  PluginSection,
   PromptPart,
   Composer,
   Selection,
@@ -57,6 +58,7 @@ interface WorkspaceValue {
 
 export interface SessionSummary {
   sessionId: string;
+  cwd?: string;
   blank: boolean;
   parentSessionId?: string;
   origin?: string;
@@ -73,6 +75,7 @@ export interface Upload {
 }
 
 interface Bundle {
+  rows: { rowId: string }[];
   name: string;
   version?: string;
   enabled: boolean;
@@ -90,6 +93,11 @@ export interface ChangeResult {
   application: Application | 'failed' | 'cancelled';
   error?: { code: string };
   packageResult?: { kind?: string };
+}
+
+export interface PluginSettings {
+  writable: boolean;
+  describe(options: { redactSecrets: true }): PluginSection[];
 }
 
 export interface PluginManager {
@@ -123,7 +131,18 @@ export interface ToolContext {
 }
 
 export interface Sessions {
+  get(name: 'systemPrompt'):
+    | {
+        context(entry: {
+          name: string;
+          order: number;
+          interpolate: boolean;
+          text(context: { agent?: object }): string;
+        }): () => void;
+      }
+    | undefined;
   get(name: 'pluginManager'): PluginManager | undefined;
+  get(name: 'settings'): PluginSettings | undefined;
   get(name: 'deepseekAccount'): DeepSeekAccount | undefined;
   webServer?: { protocol: 'http:' | 'https:'; host: string; port?: number };
   connection: {

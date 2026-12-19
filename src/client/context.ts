@@ -1,4 +1,4 @@
-import type { ComponentType, HTMLAttributes, ReactNode } from 'react';
+import type { ComponentType, HTMLAttributes, ReactNode, RefObject } from 'react';
 
 import type { ChatEvent, conversationSlot, Model, RpcReply, Selection } from '../shared';
 
@@ -46,8 +46,18 @@ export interface RightbarProps {
   canShow: boolean;
 }
 
+export interface WorkspacePickerProps {
+  open: boolean;
+  anchorRef: RefObject<HTMLElement | null>;
+  useWorkspaces<T>(select: (snapshot: { items: { workspaceId: string; title: string; path: string }[] }) => T): T;
+  onPick(id: string): void;
+  onClose(): void;
+  renderSlot(name: string, props: object): ReactNode;
+}
+
 export interface DirectoryFlowProps {
   open: boolean;
+  anchorRef?: RefObject<HTMLElement | null>;
   onCancel(): void;
   renderFactorySlot(name: 'directory.browser.dialog', props: object): ReactNode;
 }

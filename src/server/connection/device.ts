@@ -15,6 +15,7 @@ import {
   validRevision,
   validSettings,
   type BridgeCall,
+  type Elevation,
   type ErrorCode,
   type InspectOptions,
   type Job,
@@ -25,8 +26,9 @@ import {
   type SetupIntent,
   type Snapshot,
 } from '../../shared';
-import type { SavedServer } from '../config/settings';
+import type { DshAccess, SavedServer } from '../config/settings';
 import { check, errorCode, ServerError } from '../errors';
+import { relay, RelayUnavailable } from './elevation';
 import { install, readConfig } from './install';
 import { monitorCommand, parseSample, type Counters } from './monitor';
 import { call, identify } from './remote';
@@ -48,11 +50,62 @@ export class Device {
   private job?: Job;
   private finished = 0;
   private callback?: Server;
+  private server: Omit<SavedServer, 'access'>;
+  private accessLifetime = new AbortController();
+  private access?: DshAccess;
+  private accessFailed = false;
 
   constructor(
-    private server: SavedServer,
+    { access, ...server }: SavedServer,
     private localId: string,
-  ) {}
+    private saveAccess: (access?: DshAccess) => Promise<void>,
+  ) {
+    this.server = server;
+    this.access = access;
+  }
+
+  private async remember(access?: DshAccess) {
+    if (access?.elevation) {
+      const { method, password } = access.elevation;
+      access = { user: access.user, elevation: { method, password } };
+    }
+    await this.saveAccess(access);
+    this.accessLifetime.abort();
+    this.accessLifetime = new AbortController();
+    this.closeCallback();
+    this.access = access;
+    this.accessFailed = false;
+    this.endpoint = undefined;
+    this.identified = 0;
+    this.last = undefined;
+  }
+
+  private async authorized<T>(access: DshAccess | undefined, work: () => Promise<T>) {
+    try {
+      return await work();
+    } catch (error) {
+      if (
+        !this.accessFailed &&
+        access &&
+        access === this.access &&
+        ['sudo', 'sudoAuth', 'rootAuth'].includes(errorCode(error))
+      ) {
+        this.accessFailed = true;
+        await this.remember();
+      }
+      throw error;
+    }
+  }
+
+  private viaService = (client: Client) => {
+    const access = this.access;
+    check(access && !this.accessFailed, 'access');
+    return this.authorized(access, () => relay(client, { ...access }, this.accessLifetime.signal));
+  };
+
+  private saved(user: Snapshot['runAs']) {
+    return !this.accessFailed && user && this.access?.user === user ? this.access : undefined;
+  }
 
   private async open() {
     const client = await dial(this.server.address, this.lifetime.signal, this.server);
@@ -85,27 +138,39 @@ export class Device {
     const previous = this.last && Date.now() - this.last.at < 10000 ? this.previous : undefined;
     const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(6000)]);
     const result = await execute(client, monitorCommand(!previous), signal);
-    const { resources, dsh, next, path, deployment } = parseSample(result.stdout, previous);
+    const { dsh, next, path: direct, ...status } = parseSample(result.stdout, previous);
     this.previous = next;
+    const path = direct ?? (dsh === 'denied' && this.saved(status.runAs) ? this.viaService : undefined);
     if (!path) {
       this.endpoint = undefined;
-      return { resources, dsh, deployment };
+      return { ...status, dsh };
     }
     // Each hello opens another forwarded channel. Identity and plugin support rarely change between samples.
     if (this.endpoint?.path === path && Date.now() - this.identified < 30_000) {
       const { name, plugins, release } = this.endpoint;
-      return { resources, dsh: 'ready', name, plugins, release, deployment };
+      return { ...status, dsh: 'ready', name, plugins, release };
     }
+    if (!direct && Date.now() - this.identified < 30_000 && this.last?.snapshot.runAs === status.runAs) {
+      const state = this.last?.snapshot.dsh;
+      if (state === 'inactive' || state === 'missing' || state === 'unknown') return { ...status, dsh: state };
+    }
+    const lifetime = this.accessLifetime;
     try {
       const endpoint = await identify(client, path, this.localId);
+      if (!direct) check(lifetime === this.accessLifetime, 'access');
       this.endpoint = endpoint;
       this.identified = Date.now();
       const { name, plugins, release } = endpoint;
-      return { resources, dsh: 'ready', name, plugins, release, deployment };
+      return { ...status, dsh: 'ready', name, plugins, release };
     } catch (error) {
       this.endpoint = undefined;
       const code = errorCode(error);
-      return { resources, deployment, dsh: code === 'self' ? 'self' : code === 'sshForward' ? 'denied' : 'inactive' };
+      if (!direct && lifetime === this.accessLifetime) this.identified = Date.now();
+      if (error instanceof RelayUnavailable) return { ...status, dsh: error.state };
+      if (code === 'self') return { ...status, dsh: 'self' };
+      if (!direct)
+        return { ...status, dsh: ['sudo', 'sudoAuth', 'rootAuth', 'access'].includes(code) ? 'denied' : 'unknown' };
+      return { ...status, dsh: code === 'sshForward' ? 'unknown' : 'inactive' };
     }
   }
 
@@ -172,17 +237,25 @@ export class Device {
     return { ...snapshot, job, history: history ? this.history : undefined };
   }
 
-  async dshConfig() {
-    check(canConfigure(await this.verified()), 'configRead');
+  async dshConfig(elevation?: Elevation) {
+    const snapshot = await this.verified();
+    check(canConfigure(snapshot), 'configRead');
     check(this.job?.state !== 'running', 'busy');
     const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(15000)]);
-    return this.use((client) => readConfig(client, signal));
+    const saved = elevation ? undefined : this.saved(snapshot.runAs);
+    const { config, authenticated } = await this.authorized(saved, () =>
+      this.use((client) => readConfig(client, signal, elevation ?? saved?.elevation)),
+    );
+    if (!saved && (authenticated || snapshot.dsh === 'denied'))
+      await this.remember(authenticated && elevation ? { user: config.user, elevation } : { user: config.user });
+    return config;
   }
 
   // A download can outlive the settings page and the HTTP request. Keep one job per saved connection.
-  async manage(intent: Maintenance) {
+  async manage(intent: Maintenance, elevation?: Elevation) {
     check(intent && typeof intent === 'object');
     const plugin = 'name' in intent;
+    if (elevation !== undefined) check(!plugin);
     if (plugin) check(validChange(intent));
     else if (intent.kind === 'installDsh' || intent.kind === 'configureDsh') {
       check(validSettings(intent.options));
@@ -194,7 +267,10 @@ export class Device {
     check(this.job?.state !== 'running', 'busy');
     if (plugin) check(snapshot.dsh === 'ready' && snapshot.plugins, 'unavailable');
     else if (intent.kind === 'configureDsh') check(canConfigure(snapshot), 'configRead');
-    else check(intent.kind && intent.kind === setupFor(snapshot));
+    else {
+      check(intent.kind && intent.kind === setupFor(snapshot));
+      if (intent.kind === 'grantAccess') check(snapshot.runAs === intent.user, 'access');
+    }
 
     const job: Job = { kind: intent.kind, state: 'running', started: Date.now() };
     this.job = job;
@@ -203,7 +279,7 @@ export class Device {
           action: 'pluginChange',
           change: { kind: intent.kind, name: intent.name, version: intent.version },
         })
-      : this.setup(intent, snapshot.deployment);
+      : this.setup(intent, snapshot, elevation);
     void operation.then(
       (state) => {
         this.finished = Date.now();
@@ -217,13 +293,32 @@ export class Device {
     return job;
   }
 
-  private async setup(intent: SetupIntent, deployment: Snapshot['deployment']) {
+  private async setup(intent: SetupIntent, snapshot: Snapshot, elevation?: Elevation) {
     const { kind } = intent;
     const signal = AbortSignal.any([
       this.lifetime.signal,
       AbortSignal.timeout(kind === 'installDsh' || kind === 'configureDsh' ? 1200000 : 600000),
     ]);
-    await this.use((client) => install(client, intent, deployment, signal));
+    if (kind === 'grantAccess') {
+      const access: DshAccess = { user: intent.user };
+      if (elevation) access.elevation = elevation;
+      try {
+        await this.use((client) => identify(client, (ssh) => relay(ssh, access, this.lifetime.signal), this.localId));
+      } catch (error) {
+        if (!(error instanceof RelayUnavailable)) throw error;
+      }
+      await this.remember(access);
+      return 'applied' as const;
+    }
+    const saved = elevation ? undefined : this.saved(snapshot.runAs);
+    const credential = elevation ?? saved?.elevation;
+    const authenticated = await this.authorized(saved, () =>
+      this.use((client) => install(client, intent, snapshot.deployment, signal, credential, !!saved)),
+    );
+    const configuring = kind === 'installDsh' || kind === 'configureDsh';
+    const user = configuring ? intent.options.user : snapshot.runAs;
+    if (user && user !== saved?.user && (configuring || authenticated))
+      await this.remember(authenticated && credential ? { user, elevation: credential } : { user });
     // oneclick checks service readiness and the worker verifies the saved settings even without a bridge.
     if (kind === 'configureDsh') return 'applied' as const;
     // Verify the actual SSH socket, not just a successful CLI exit or systemd start.
@@ -283,6 +378,7 @@ export class Device {
   close() {
     clearTimeout(this.timer);
     this.lifetime.abort();
+    this.accessLifetime.abort();
     this.history = [];
     this.reset();
   }

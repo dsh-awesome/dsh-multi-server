@@ -13,7 +13,7 @@ import type { ClientContext, WorkspaceMenu } from '../context';
 import { useAction, useQuery } from '../hooks/use-request';
 import { shortAddress } from '../lib/format';
 import type { Navigation, Target } from '../lib/navigation';
-import { workspaceTitle } from '../locale';
+import { text, workspaceTitle } from '../locale';
 import { ActionDialog } from './ActionDialog';
 import { Field } from './Field';
 import { WorkspaceGroup } from './WorkspaceGroup';
@@ -35,10 +35,9 @@ export function ServerGroups({ list, notify, ...props }: Props) {
   const { t } = menu;
   const [dialog, setDialog] = React.useState<Dialog>();
   const { run, pending, error: failure, clearError } = useAction();
-  const currentSessionId = selected?.id === server.id && selected.create ? selected.sessionId : undefined;
   // A collapsed sidebar shows no groups. Load once for the workspace picker and resume polling on expand.
   const { data, refresh, error } = useQuery<Workspace[]>(
-    { action: 'remote', id: server.id, command: { action: 'catalog', currentSessionId } },
+    { action: 'remote', id: server.id, command: { action: 'catalog' } },
     list ? 15000 : 0,
     list ? 60000 : 0,
   );
@@ -51,10 +50,8 @@ export function ServerGroups({ list, notify, ...props }: Props) {
   }, [status, refresh]);
   React.useEffect(() => {
     if (!data || error) return;
-    navigation.servers.set(server.id, server);
-    return () => {
-      navigation.servers.delete(server.id);
-    };
+    navigation.setWorkspaces(server, data);
+    return () => navigation.setWorkspaces(server);
   }, [server, navigation, data, error]);
 
   // A different DSH window may have renamed or removed the current workspace.
@@ -64,7 +61,15 @@ export function ServerGroups({ list, notify, ...props }: Props) {
     const session = group?.sessions.find((item) => item.id === selected.sessionId);
     if (!group || (!session && group.id !== selected.workspaceId)) return;
     const name = group.id === ungroupedId ? t('group.ungrouped') : workspaceTitle(group.title);
-    navigation.updateSession(selected, group.id, name, session?.title || selected.title);
+    const title = session ? session.title || text.session.untitled : selected.title;
+    const blank = selected.blank && !session;
+    if (
+      group.id !== selected.workspaceId ||
+      name !== selected.workspace ||
+      title !== selected.title ||
+      blank !== selected.blank
+    )
+      navigation.updateSession(selected, { workspaceId: group.id, workspace: name, title, blank });
   }, [data, error, selected, server.id, navigation, t]);
 
   const target = dialog && data?.find((item) => item.id === dialog.workspace);
@@ -99,7 +104,8 @@ export function ServerGroups({ list, notify, ...props }: Props) {
     }
     const current = navigation.selected();
     if (current?.id === server.id && current.workspaceId === change.workspace) {
-      if ('removed' in result) navigation.updateSession(current, ungroupedId, t('group.ungrouped'));
+      if ('removed' in result)
+        navigation.updateSession(current, { workspaceId: ungroupedId, workspace: t('group.ungrouped') });
       if ('archived' in result && result.archived > 0) navigation.back();
     }
     refresh();

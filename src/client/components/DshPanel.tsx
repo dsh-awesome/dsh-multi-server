@@ -2,6 +2,7 @@ import * as React from 'react';
 import { Button, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client';
 
 import { canConfigure, changesDsh, setupFor, type Server, type Setup, type Snapshot } from '../../shared';
+import type { OnStarted } from '../hooks/use-request';
 import { text } from '../locale';
 import { DshSettingsDialog } from './DshSettingsDialog';
 import { ManageDialog } from './ManageDialog';
@@ -10,7 +11,7 @@ import { ModelsDialog } from './ModelsDialog';
 interface Props {
   server: Server;
   data: Snapshot;
-  refresh: () => void;
+  refresh: OnStarted;
 }
 
 export function DshPanel(props: Props) {

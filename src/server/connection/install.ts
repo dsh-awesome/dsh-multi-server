@@ -7,10 +7,12 @@ import {
   validSettings,
   validVersion,
   type DshConfig,
+  type Elevation,
   type SetupIntent,
   type Snapshot,
 } from '../../shared';
 import { check, ServerError } from '../errors';
+import { asRoot } from './elevation';
 import installer from './install.py';
 import { execute } from './ssh';
 
@@ -39,24 +41,34 @@ async function bundle() {
 const privileged =
   'if [ "$(id -u)" = 0 ]; then exec python3 -I -B -; elif command -v sudo >/dev/null; then exec sudo -n -- /usr/bin/python3 -I -B -; else exit 126; fi';
 
-async function worker(client: Client, task: object, elevated: boolean, signal: AbortSignal) {
+async function worker(client: Client, task: object, elevated: boolean, signal: AbortSignal, elevation?: Elevation) {
   const payload = deflateSync(JSON.stringify(task)).toString('base64');
   const input = installer + "\nmain(json.loads(zlib.decompress(base64.b64decode('" + payload + "'))))\n";
-  const result = await execute(client, elevated ? privileged : 'python3 -I -B -', signal, input);
+  const result =
+    elevated && elevation !== undefined
+      ? await asRoot(client, signal, input, elevation)
+      : await execute(client, elevated ? privileged : 'python3 -I -B -', signal, input);
   check(result.exitCode !== 127, 'unsupported');
   const reply = result.stdout.trim();
   if (isErrorCode(reply)) throw new ServerError(reply);
-  if (elevated && !reply && result.exitCode) throw new ServerError('sudo');
+  if (
+    elevated &&
+    !elevation &&
+    !reply &&
+    (result.exitCode === 126 || (result.exitCode === 1 && result.stderr.includes('sudo:')))
+  )
+    throw new ServerError('sudo');
   check(result.exitCode === 0 && !result.truncated, 'operation');
-  return reply;
+  return { reply, authenticated: 'authenticated' in result && result.authenticated === true };
 }
 
-export async function readConfig(client: Client, signal: AbortSignal): Promise<DshConfig> {
-  const reply = await worker(client, { kind: 'dshConfig' }, true, signal);
+export async function readConfig(client: Client, signal: AbortSignal, elevation?: Elevation) {
+  const { reply, authenticated } = await worker(client, { kind: 'dshConfig' }, true, signal, elevation);
   try {
     const { user, domain, https, version, revision } = JSON.parse(reply);
     check(validSettings({ user, domain, https }) && validVersion(version) && validRevision(revision));
-    return { user, domain, https, version, revision };
+    const config: DshConfig = { user, domain, https, version, revision };
+    return { config, authenticated };
   } catch {
     throw new ServerError('configRead');
   }
@@ -67,19 +79,23 @@ export async function install(
   intent: SetupIntent,
   deployment: Snapshot['deployment'],
   signal: AbortSignal,
+  elevation: Elevation | undefined,
+  authorized: boolean,
 ) {
   const { kind } = intent;
   const task = {
     kind,
     deployment,
-    files: kind === 'startDsh' || kind === 'configureDsh' ? undefined : await bundle(),
+    files: ['installDsh', 'installBridge', 'updateBridge'].includes(kind) ? await bundle() : undefined,
   };
-  // Bridge installs and updates run as the SSH account. startDsh only applies to oneclick, whose system unit needs root.
-  const elevated = kind !== 'installBridge' && kind !== 'updateBridge';
+  const elevated = (kind !== 'installBridge' && kind !== 'updateBridge') || (deployment === 'oneclick' && authorized);
+  check(elevated || elevation === undefined);
   if (kind === 'installDsh' || kind === 'configureDsh') {
     const { user, domain, https, version } = intent.options;
     const revision = kind === 'configureDsh' ? intent.revision : undefined;
     Object.assign(task, { options: { user, domain, https, version }, revision });
   }
-  check((await worker(client, task, elevated, signal)) === 'ok', 'operation');
+  const { reply, authenticated } = await worker(client, task, elevated, signal, elevation);
+  check(reply === 'ok', 'operation');
+  return authenticated;
 }

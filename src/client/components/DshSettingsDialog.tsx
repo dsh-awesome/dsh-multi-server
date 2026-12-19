@@ -2,13 +2,14 @@ import * as React from 'react';
 import { Checkbox, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client';
 
 import { dshVersions, validDomain, type DshConfig, type InstallOptions, type Server } from '../../shared';
-import { useMaintenance, useQuery } from '../hooks/use-request';
+import { useAction, useMaintenance, useQuery, type OnStarted } from '../hooks/use-request';
 import { shortAddress } from '../lib/format';
 import { text } from '../locale';
 import { ActionDialog } from './ActionDialog';
 import { Choice } from './Choice';
 import { Field } from './Field';
 import { Loading } from './Loading';
+import { RootPasswordDialog } from './RootPasswordDialog';
 
 type Mode = 'local' | 'domain';
 interface Props {
@@ -16,7 +17,7 @@ interface Props {
   editing: boolean;
   busy: boolean;
   close(): void;
-  refresh(): void;
+  refresh: OnStarted;
 }
 
 const defaults: InstallOptions = { user: 'dsh-web', version: dshVersions[0], domain: '', https: false };
@@ -24,6 +25,7 @@ const defaults: InstallOptions = { user: 'dsh-web', version: dshVersions[0], dom
 export function DshSettingsDialog({ server, editing, busy, close, refresh }: Props) {
   const access = React.useId();
   const config = useQuery<DshConfig>(editing ? { action: 'dshConfig', id: server.id } : null, 0);
+  const unlock = useAction();
   const action = useMaintenance(server.id, refresh, close);
   const [draft, setDraft] = React.useState<Partial<InstallOptions>>({});
   const [selected, select] = React.useState<Mode>();
@@ -39,8 +41,29 @@ export function DshSettingsDialog({ server, editing, busy, close, refresh }: Pro
   const pending = action.pending || busy;
   const disabled = busy || (editing && (!config.data || !changed)) || invalidDomain;
 
+  if (config.error === 'sudo' || config.error === 'sudoAuth' || config.error === 'rootAuth') {
+    return (
+      <RootPasswordDialog
+        title={text.dsh.title}
+        server={shortAddress(server.address)}
+        pending={unlock.pending}
+        error={unlock.error ?? (config.error === 'sudo' ? undefined : config.error)}
+        onCancel={close}
+        onConfirm={async (elevation) => {
+          const current = await unlock.run<DshConfig>({ action: 'dshConfig', id: server.id, elevation });
+          if (!current) return;
+          config.accept(current);
+        }}
+      />
+    );
+  }
+
   function submit() {
-    if (!editing) return action.submit({ kind: 'installDsh', options: { user, domain, https, version } });
+    if (!editing)
+      return action.submit({
+        kind: 'installDsh',
+        options: { user, domain, https, version },
+      });
     if (!config.data) return;
     return action.submit({
       kind: 'configureDsh',

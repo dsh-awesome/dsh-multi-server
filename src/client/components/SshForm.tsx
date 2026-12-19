@@ -8,6 +8,7 @@ import {
   Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client';
 
+import { noteLimit } from '../../shared';
 import { useAction } from '../hooks/use-request';
 import { text } from '../locale';
 import { ActionDialog } from './ActionDialog';
@@ -23,6 +24,7 @@ export function SshForm({ onConnect, onCancel }: Props) {
   const picker = React.useRef<HTMLInputElement>(null);
   const [address, setAddress] = React.useState('');
   const [fingerprint, setFingerprint] = React.useState('');
+  const [note, setNote] = React.useState('');
   const [password, setPassword] = React.useState('');
   const [selection, setSelection] = React.useState<{ name: string; value: string } | 'reading'>();
   const { run, pending, error, clearError } = useAction();
@@ -56,7 +58,7 @@ export function SshForm({ onConnect, onCancel }: Props) {
       return;
     }
     const login = { password, privateKey: key?.value };
-    if (await run({ action: 'sshConnect', address, fingerprint, login })) onConnect();
+    if (await run({ action: 'sshConnect', address, fingerprint, login, note: note.trim() || undefined })) onConnect();
   }
 
   return (
@@ -133,6 +135,14 @@ export function SshForm({ onConnect, onCancel }: Props) {
               }}
             />
           </div>
+          <Field
+            label={text.ssh.note}
+            placeholder={text.ssh.notePlaceholder}
+            maxLength={noteLimit}
+            value={note}
+            disabled={busy}
+            onChange={setNote}
+          />
         </>
       )}
     </ActionDialog>
