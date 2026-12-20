@@ -19,14 +19,13 @@ function page(value: unknown) {
 function wallets(value: unknown) {
   return (
     Array.isArray(value) &&
-    value.length <= 8 &&
     value.every(
       (wallet) =>
         record(wallet) &&
-        (wallet.currency === 'CNY' || wallet.currency === 'USD') &&
+        typeof wallet.currency === 'string' &&
+        !!wallet.currency &&
         typeof wallet.balance === 'string' &&
-        /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(wallet.balance) &&
-        wallet.balance.length <= 64,
+        /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(wallet.balance),
     )
   );
 }
@@ -171,7 +170,7 @@ export function validReply<C extends RemoteCommand>(command: C, value: unknown):
         case 'create':
           return workspaceSummary(value) && typeof value.created === 'boolean';
         case 'rename':
-          return workspaceSummary(value) && value.id === command.change.workspace;
+          return workspaceSummary(value);
         case 'move':
           return Array.isArray(value.workspaceIds) && value.workspaceIds.every((id) => typeof id === 'string' && id);
         case 'archive_all_sessions':
@@ -179,7 +178,7 @@ export function validReply<C extends RemoteCommand>(command: C, value: unknown):
             return typeof value.active === 'number' && Number.isSafeInteger(value.active) && value.active > 0;
           return typeof value.archived === 'number' && Number.isSafeInteger(value.archived) && value.archived >= 0;
         case 'remove':
-          return value.removed === true;
+          return typeof value.removed === 'boolean';
         default:
           return false;
       }
@@ -224,7 +223,7 @@ export function validReply<C extends RemoteCommand>(command: C, value: unknown):
         record(value) &&
         record(value.attachment) &&
         typeof value.data === 'string' &&
-        /^image\/(png|jpeg|gif|webp)$/.test(String(value.attachment.mediaType))
+        /^image\//.test(String(value.attachment.mediaType))
       );
     case 'upload':
       return record(value) && typeof value.receiptId === 'string' && (record(value.file) || record(value.image));

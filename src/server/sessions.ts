@@ -19,10 +19,8 @@ import { readSession } from './history';
 import { changePlugin, listPlugins } from './plugins';
 import { changeWorkspace, checkSession, topLevel } from './workspaces';
 
-const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
-
-function validId(id: unknown) {
-  return typeof id === 'string' && id.length > 0 && id.length <= 256;
+function validId(id: unknown): id is string {
+  return typeof id === 'string' && !!id.trim() && id.length <= 256;
 }
 
 async function catalog({ workspaceRegistry, sessionController }: Sessions, signal: AbortSignal): Promise<Workspace[]> {
@@ -182,7 +180,7 @@ export function createSessionHandler(host: Sessions) {
     check(validId(command.workspaceId));
     let id = command.sessionId;
     if (command.action === 'open' && command.create === true) {
-      check(typeof id === 'string' && uuid.test(id));
+      check(validId(id));
       id = await connectBlank(command.workspaceId, id, signal);
     } else if (id !== undefined) {
       check(validId(id), 'missing');
@@ -194,7 +192,7 @@ export function createSessionHandler(host: Sessions) {
       check(mode === 'queue' || mode === 'steer');
       const content = allowedParts(command.content);
       check(content.some((p) => p.type === 'file' || p.text?.trim()));
-      check(typeof requestId === 'string' && uuid.test(requestId));
+      check(validId(requestId));
       check(!sending.has(requestId), 'busy');
       sending.add(requestId);
       try {

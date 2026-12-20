@@ -158,9 +158,11 @@ export async function createManager(ctx: HostContext) {
           : command,
         data,
       ),
+    readFile: (id: string, file: string, signal: AbortSignal, elevation?: Elevation) =>
+      get(id).readFile(file, signal, elevation),
     exec(id: string, command: string, signal: AbortSignal, input = '') {
       check(validCommand(command));
-      check(typeof input === 'string' && Buffer.byteLength(input) <= 65536, 'limit');
+      check(typeof input === 'string' && Buffer.byteLength(input) <= 524_288, 'limit');
       return get(id).exec(command, signal, input);
     },
     close() {

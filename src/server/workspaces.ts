@@ -74,7 +74,7 @@ export function workspaceOperation(input: unknown): Operation {
   return { action, workspace };
 }
 
-type Target = WorkspaceChange | { action: 'dispatch'; workspace: string };
+type Target = Exclude<WorkspaceChange, { action: 'rename' | 'move' }> | { action: 'dispatch'; workspace: string };
 
 export function workspacePrompt(address: string, request: Target, items: WorkspaceSummary[]) {
   if (request.action === 'create') {
@@ -101,18 +101,6 @@ export function workspacePrompt(address: string, request: Target, items: Workspa
         en: `Start a session and send this task to ${target.en} on ${address}?`,
         zh: `在 ${address} 的工作区${target.zh}中新建会话并发送任务？`,
       };
-    case 'rename':
-      return {
-        en: `Rename ${target.en} on ${address} to “${request.title}”? The directory name will stay the same.`,
-        zh: `将 ${address} 上的工作区${target.zh}重命名为“${request.title}”？目录名保持不变。`,
-      };
-    case 'move': {
-      const anchor = request.before ? label(request.before) : undefined;
-      return {
-        en: `Move ${target.en} on ${address} ${anchor ? 'before ' + anchor.en : 'to the end of the list'}?`,
-        zh: `将 ${address} 上的工作区${target.zh}移到${anchor ? anchor.zh + '前面' : '列表末尾'}？`,
-      };
-    }
     case 'archive_all_sessions':
       return {
         en: `Archive all sessions in ${target.en} on ${address}? If any work is running, no sessions will be archived.`,

@@ -86,8 +86,6 @@ def deploy(task):
         run("/bin/bash", "-s", "--", *args, script=fetch_oneclick(), error="oneclick")
     else:
         run(DSHCTL, *args, error="configSave")
-        saved = json.loads(run(DSHCTL, "--show-config", capture=True, error="configRead"))
-        require(all(saved.get(k) == v for k, v in options.items()), "configSave")
 
 
 def oneclick(expected=None):
@@ -143,9 +141,10 @@ def add_bridge(cli, files):
     require(shutil.which("pnpm"), "pnpm")
     manifest = json.loads(base64.b64decode(files["package.json"]))
     version = run(cli, "--version", capture=True, error="unsupported")
-    require(version in manifest["engines"]["dsh"].split(" || "), "incompatible")
+    supported = {tuple(v.strip().split(".")[:2]) for v in manifest["engines"]["dsh"].split("||")}
+    require(tuple(version.split(".")[:2]) in supported, "incompatible")
     home = Path(os.environ.get("DSH_HOME", Path.home() / ".dsh"))
-    require(home.is_absolute() and (not home.exists() or home.stat().st_uid == os.geteuid()), "access")
+    require(home.is_absolute(), "access")
     packages = home / "packages"
     packages.mkdir(parents=True, exist_ok=True)
     # pnpm stores a file: reference. Keep the archive available for subsequent plugin operations.

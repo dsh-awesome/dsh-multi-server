@@ -43,7 +43,7 @@ export function SshForm({ onConnect, onCancel }: Props) {
   }
 
   async function selectKey(file?: File) {
-    if (!file) return;
+    if (!file || !secure) return;
     clearError();
     setPassword('');
     setSelection('reading');
@@ -66,8 +66,8 @@ export function SshForm({ onConnect, onCancel }: Props) {
       title={fingerprint ? text.ssh.fingerprint : text.ssh.title}
       confirmLabel={pending ? text.ssh.connecting : fingerprint ? text.ssh.trust : text.ssh.connect}
       pending={pending}
-      disabled={busy || !secure || !address.trim()}
-      error={!secure ? 'sshSecure' : addressError ? undefined : error}
+      disabled={busy || !address.trim()}
+      error={addressError ? undefined : (error ?? (!secure && fingerprint ? 'sshSecure' : undefined))}
       onConfirm={connect}
       onCancel={onCancel}
     >
@@ -77,7 +77,7 @@ export function SshForm({ onConnect, onCancel }: Props) {
           label={text.ssh.address}
           placeholder="deploy@example.com:22"
           value={address}
-          disabled={pending || !secure}
+          disabled={pending}
           error={addressError ? text.errors.sshAddress : undefined}
           onChange={(value) => {
             setAddress(value);
@@ -106,7 +106,7 @@ export function SshForm({ onConnect, onCancel }: Props) {
                 autoFocus={!isMobileDevice()}
                 type="password"
                 autoComplete="off"
-                disabled={busy}
+                disabled={busy || !secure}
                 placeholder={key ? text.ssh.optional : text.ssh.defaults}
                 value={password}
                 onChange={(e) => {
@@ -120,7 +120,7 @@ export function SshForm({ onConnect, onCancel }: Props) {
                   size="sm"
                   aria-label={fileAction}
                   icon={canClear ? <IconCloseOutlineRegular size={16} /> : <IconFolderOpenOutlineRegular size={16} />}
-                  disabled={busy}
+                  disabled={busy || (!secure && !canClear)}
                   onClick={chooseKey}
                 />
               </Tooltip>

@@ -12,7 +12,8 @@
 ## 接口与协议
 
 - HTTP/WS 路由：`/api/dsh-multi-server`（JSON）、`/api/dsh-multi-server/upload`（流式上传，参数在查询串）、`/api/dsh-multi-server/stream`（WebSocket，仅 Web 服务存在时注册）；两个 `POST` 须带 `X-DSH-Multi-Server: 1` 及对应 `Content-Type`。
-- 服务端接口：`ctx.provide('dshMultiServer', { list, exec })` 供 `dsh-caddy-server` 等插件调用。`exec` 不弹窗确认，由调用方插件负责交互确认；浏览器路由不开放命令执行。改签名须同步检查调用方。
+- 服务端插件通过 `dshMultiServer` 调用 `list`、`exec` 和 `readFile`，由调用方确认操作并核对路径。浏览器不开放命令执行和提权读取。
+- `readFile` 以 root 身份读取不超过 256 KiB 的 UTF-8 普通文件，要求绝对路径，拒绝符号链接。可复用已保存的凭据或免密 sudo，传入的密码仅用于当次读取。
 - 智能体工具：`multi_server`（状态与 SSH 命令）、`multi_server_workspace`（工作区）、`multi_server_task`（任务派发，结果仅限发起会话访问）；每次调用只执行一个动作，执行命令、改工作区和派发任务前须经用户确认。
 - 依赖 `dsh-oneclick`：`install.py` 用 `ONECLICK_COMMIT` 与 `ONECLICK_SHA256` 钉住提交，依赖其 `--silent`、`--show-config`、`--configure`、`--if-match`、退出码 `3`、`/etc/systemd/system/dsh-web.service` 首行标记与 `/var/lib/dsh-web`。脚本读取服务单元的 `User=` 和 `Environment=DSH_BIN=`，并将 `/opt/dsh-web/node/bin` 置于 `PATH` 首位。更新钉住提交时同步两项常量、核对约定并补测试。
 

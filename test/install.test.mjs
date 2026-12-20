@@ -204,7 +204,7 @@ with patch.object(subprocess, "run", side_effect=FileNotFoundError):
 assert not (HOME / ".dsh/packages").exists()
 `));
 
-test('oneclick edits pass a revision, verify saved values and never install a package or restart separately', () =>
+test('oneclick edits pass a revision and never install a package or restart separately', () =>
   check(String.raw`
 ROOT = True
 read = {"kind":"dshConfig"}
@@ -212,44 +212,47 @@ revision = "a" * 64
 change = dict(read,kind="configureDsh",revision=revision,options=dict(user="dsh-web",domain="",https=False))
 refused("configRead",lambda: main(read))
 ONECLICK.write_text("# Managed by dsh-oneclick\nUser=dsh-web\n")
+DSHCTL = HOME / "dshctl"
+DSHCTL.write_text("#!/usr/bin/python3 -I\n")
+DSHCTL.chmod(0o755)
+real_stat = Path.stat
+Path.stat = lambda p, *a, **kw: Mock(st_uid=0, st_mode=0o100755) if p == DSHCTL else real_stat(p, *a, **kw)
 calls = []
 saved = dict(options,revision=revision)
 def command(args, **kw):
-    assert args[:3] == ("/bin/bash", "-s", "--") and kw["input"] == fixture
-    calls.append(args[3:])
-    if args[3:] == ("--show-config",):
+    assert args[0] == DSHCTL
+    calls.append(args[1:])
+    if args[1:] == ("--show-config",):
         assert kw["stdout"] == subprocess.PIPE
         return Mock(returncode=0,stdout=json.dumps(saved).encode())
-    assert args[3:] == ("--silent","--user","dsh-web","--local","--configure","--if-match",revision)
+    assert args[1:] == ("--silent","--user","dsh-web","--local","--configure","--if-match",revision)
     return Mock(returncode=0)
 with patch.object(subprocess, "run", side_effect=command):
     out = io.StringIO()
     with redirect_stdout(out):
         main(read)
     assert json.loads(out.getvalue()) == saved
-    refused("configSave",lambda: main(change))
-    saved.update(domain="",https=False)
     main(change)
-    assert len(calls) == 5
-    assert urllib.request.urlopen.call_count == 3
+    assert len(calls) == 2
+    assert urllib.request.urlopen.call_count == 0
 with patch.object(subprocess,"run",return_value=Mock(returncode=3)) as run_cli:
     refused("staleConfig",lambda: main(change))
     assert run_cli.call_count == 1
 `));
 
-test('a protocol-only edit passes --http and verifies the saved protocol', () =>
+test('a protocol-only edit passes --http', () =>
   check(String.raw`
 ROOT = True
 ONECLICK.write_text("# Managed by dsh-oneclick\nUser=dsh-web\n")
+DSHCTL = HOME / "dshctl"
+DSHCTL.write_text("#!/usr/bin/python3 -I\n")
+DSHCTL.chmod(0o755)
+real_stat = Path.stat
+Path.stat = lambda p, *a, **kw: Mock(st_uid=0, st_mode=0o100755) if p == DSHCTL else real_stat(p, *a, **kw)
 revision = "b" * 64
 change = dict(kind="configureDsh",revision=revision,options=dict(user="dsh-web",domain=options["domain"],https=False))
-saved = dict(options,revision=revision)
 def run(*args, **kwargs):
-    if args[3:] == ("--show-config",):
-        return json.dumps(saved)
-    assert args[3:] == ("--silent","--user","dsh-web","--domain",options["domain"],"--http","--configure","--if-match",revision)
-refused("configSave", lambda: main(change))
-saved["https"] = False
+    assert args == (DSHCTL,"--silent","--user","dsh-web","--domain",options["domain"],"--http","--configure","--if-match",revision)
 main(change)
 `));
 

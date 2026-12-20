@@ -64,7 +64,7 @@ function authError(elevation?: Elevation) {
   return !elevation ? 'sudo' : elevation.method === 'sudo' ? 'sudoAuth' : 'rootAuth';
 }
 
-export async function asRoot(client: Client, signal: AbortSignal, input: string, elevation: Elevation) {
+export async function asRoot(client: Client, signal: AbortSignal, input: string, elevation?: Elevation) {
   let authenticated = false;
   const result = await execute(client, command(elevation), signal, (stream) => {
     handshake(stream, elevation, (sent) => {
@@ -75,6 +75,28 @@ export async function asRoot(client: Client, signal: AbortSignal, input: string,
   const start = result.stdout.indexOf(marker);
   check(start >= 0, authError(elevation));
   return { ...result, stdout: result.stdout.slice(start + marker.length), authenticated };
+}
+
+// Open every component without following symlinks, including parent directories.
+export function fileReader(file: string) {
+  check(typeof file === 'string' && file.startsWith('/') && !file.split('/').includes('..'));
+  return `import os, stat, sys
+from pathlib import Path
+path = Path(${JSON.stringify(file)})
+fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
+for part in path.parts[1:-1]:
+    child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+    os.close(fd)
+    fd = child
+with os.fdopen(os.open(path.name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=fd), "rb") as f:
+    if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+        sys.exit(1)
+    data = f.read(262145)
+    if len(data) > 262144:
+        sys.exit(2)
+    data.decode("utf-8")
+    sys.stdout.buffer.write(data)
+`;
 }
 
 export class RelayUnavailable extends ServerError {

@@ -231,7 +231,11 @@ export interface Sessions {
 export interface HostContext extends Sessions, ToolContext {
   provide(
     name: 'dshMultiServer',
-    value: { list(): { id: string; address: string }[]; exec: import('./manager').Manager['exec'] },
+    value: {
+      list(): { id: string; address: string }[];
+      exec: import('./manager').Manager['exec'];
+      readFile: import('./manager').Manager['readFile'];
+    },
   ): void;
   profileContext: { dir: string };
   credentials: Credentials;

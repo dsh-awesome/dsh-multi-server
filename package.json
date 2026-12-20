@@ -1,6 +1,6 @@
 {
   "name": "@dsh-awesome/dsh-multi-server",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "icon": "./icon.png",
   "description": "Monitor servers, run commands, install DSH and manage remote plugins and sessions over SSH.",
   "private": true,

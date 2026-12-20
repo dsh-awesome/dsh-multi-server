@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { setup } from './host.mjs';
 
@@ -56,4 +57,76 @@ test('host bridge reuses a saved connection without exposing credentials', async
   await local.call('remove', { id });
   assert.deepEqual(bridge.list(), []);
   assert.throws(() => bridge.exec(id, 'cat', AbortSignal.timeout(3000)), /missing/);
+});
+
+test('server-side file reads reuse saved sudo or su without exposing credentials to callers', async (t) => {
+  const { local, connect, sample, commands } = await setup(t);
+  const { id } = await connect();
+  const secret = randomUUID();
+  const path = '/srv/example/config.txt';
+  const read = (elevation) =>
+    local.services.get('dshMultiServer').readFile(id, path, AbortSignal.timeout(3000), elevation);
+  assert.deepEqual(await local.call('readFile', { id, path }), { error: 'invalid' });
+  for (const method of ['sudo', 'su']) {
+    local.record.payload.servers[0].access = { user: 'dsh-web', elevation: { method, password: secret } };
+    await local.restart();
+    sample.elevate = (stream) => {
+      stream.stderr.write(method === 'sudo' ? 'DSH_SUDO_PASSWORD:' : 'Password: ');
+      stream.once('data', (chunk) => {
+        assert.ok(chunk.toString() === secret + '\n');
+        stream.write('DSH_ROOT_READY\n');
+        let script = '';
+        stream.on('data', (part) => (script += part));
+        stream.on('end', () => {
+          assert.ok(!script.includes(secret) && script.includes(path));
+          stream.write('sample content\n');
+          stream.exit(0);
+          stream.end();
+        });
+      });
+    };
+    assert.equal(await read(), 'sample content\n');
+    assert.ok(!commands.at(-1).includes(secret));
+    assert.match(commands.at(-1), method === 'sudo' ? /sudo -S/ : /su --login/);
+  }
+});
+
+test('privileged text reads refuse links, oversized files and failed authentication', async (t) => {
+  const { local, connect, sample, commands } = await setup(t);
+  const { id } = await connect();
+  const dir = realpathSync(mkdtempSync('/tmp/dsh-read-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = dir + '/settings.conf';
+  const read = (file, elevation) =>
+    local.services.get('dshMultiServer').readFile(id, file, AbortSignal.timeout(3000), elevation);
+  sample.elevate = (stream) => {
+    stream.write('DSH_ROOT_READY\n');
+    let input = '';
+    stream.on('data', (chunk) => (input += chunk));
+    stream.on('end', () => {
+      const result = spawnSync('python3', ['-I', '-B', '-'], { input });
+      stream.write(result.stdout);
+      stream.exit(result.status);
+      stream.end();
+    });
+  };
+  await assert.rejects(read('relative.txt'), { code: 'invalid' });
+  await assert.rejects(read(dir + '/../settings.conf'), { code: 'invalid' });
+  writeFileSync(path, 'sample content\n');
+  assert.equal(await read(path), 'sample content\n');
+  assert.match(commands.at(-1), /sudo -n/);
+  symlinkSync(path, dir + '/link.conf');
+  await assert.rejects(read(dir + '/link.conf'), { code: 'operation' });
+  symlinkSync(dir, dir + '/alias');
+  await assert.rejects(read(dir + '/alias/settings.conf'), { code: 'operation' });
+  writeFileSync(path, Buffer.from([0xff]));
+  await assert.rejects(read(path), { code: 'operation' });
+  writeFileSync(path, 'x'.repeat(262145));
+  await assert.rejects(read(path), { code: 'limit' });
+  sample.elevate = (stream) => {
+    stream.exit(1);
+    stream.end();
+  };
+  await assert.rejects(read(path), { code: 'sudo' });
+  await assert.rejects(read(path, { method: 'su', password: randomUUID() }), { code: 'rootAuth' });
 });

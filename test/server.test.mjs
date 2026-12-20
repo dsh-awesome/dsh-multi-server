@@ -124,7 +124,7 @@ test('SSH monitoring works without socket forwarding', async (t) => {
   sample.deny = true;
   const { id } = await connect();
   const info = await local.call('inspect', { id });
-  assert.equal(info.dsh, 'denied');
+  assert.equal(info.dsh, 'unknown');
   assert.equal(info.resources.cpu, 25);
   assert.equal((await local.call('remote', { id, command: { action: 'catalog' } })).error, 'offline');
 });

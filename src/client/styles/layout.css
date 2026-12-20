@@ -225,7 +225,6 @@ html[data-platform='darwin'] .dsh-multi-server .page-head {
   text-align: end;
 }
 
-/* The server a dialog acts on, as in Caddy Manager. */
 .dsh-multi-server .source {
   display: flex;
   align-items: center;

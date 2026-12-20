@@ -77,13 +77,12 @@ export function registerTools(ctx: ToolContext, manager: Manager) {
     check(owner && exec.arguments && typeof exec.arguments === 'object' && !Array.isArray(exec.arguments));
     const { server, ...args } = exec.arguments as Record<string, unknown>;
     const { action, command, workspace, prompt, taskId } = args;
-    const only = (...keys: string[]) => Object.keys(args).every((key) => key === 'action' || keys.includes(key));
     if (name === 'multi_server' && action === 'list') {
-      check(server === undefined && only());
+      check(server === undefined);
       return { run: () => list(manager) };
     }
     if (name === 'multi_server_task' && action === 'result') {
-      check(server === undefined && only('taskId') && typeof taskId === 'string' && taskId.trim());
+      check(server === undefined && typeof taskId === 'string' && taskId.trim());
       return { run: () => tasks.result(owner, taskId) };
     }
     check(typeof server === 'string' && server.trim());
@@ -91,7 +90,7 @@ export function registerTools(ctx: ToolContext, manager: Manager) {
     check(target, 'missing');
     const { address } = target;
     if (name === 'multi_server') {
-      check(action === 'ssh' && only('command') && validCommand(command));
+      check(action === 'ssh' && validCommand(command));
       return {
         prompt: {
           en: `Run this command on ${address} via SSH?\n${command}`,
@@ -103,13 +102,12 @@ export function registerTools(ctx: ToolContext, manager: Manager) {
     if (name === 'multi_server_workspace') {
       const change = workspaceOperation(args);
       if (change.action === 'list') return { run: () => manager.remote(server, { action: 'workspaceList' }) };
+      const run = () => manager.remote(server, { action: 'workspaceChange', change });
+      if (change.action === 'rename' || change.action === 'move') return { run };
       const items = change.action === 'create' ? [] : await manager.remote(server, { action: 'workspaceList' });
-      return {
-        prompt: workspacePrompt(address, change, items),
-        run: () => manager.remote(server, { action: 'workspaceChange', change }),
-      };
+      return { prompt: workspacePrompt(address, change, items), run };
     }
-    check(action === 'dispatch' && only('workspace', 'prompt') && validWorkspaceId(workspace));
+    check(action === 'dispatch' && validWorkspaceId(workspace));
     check(typeof prompt === 'string' && prompt.trim());
     check(prompt.length <= messageLimit, 'limit');
     const items = await manager.remote(server, { action: 'workspaceList' });
@@ -162,12 +160,12 @@ export function registerTools(ctx: ToolContext, manager: Manager) {
         schema: { type: 'string' },
         render: (_args: unknown, text: string) => [{ type: 'text', text }],
       },
-      async execute(input: unknown, exec: Execution) {
+      async execute(_input: unknown, exec: Execution) {
         const plan = plans.get(exec);
         plans.delete(exec);
         exec.signal.throwIfAborted();
         try {
-          check(plan && exec.name === name && input === exec.arguments, 'access');
+          check(plan, 'access');
           return JSON.stringify(await plan.run(exec.signal));
         } catch (error) {
           exec.signal.throwIfAborted();

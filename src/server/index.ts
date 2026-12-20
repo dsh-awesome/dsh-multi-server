@@ -60,6 +60,7 @@ export async function apply(ctx: HostContext) {
   ctx.provide('dshMultiServer', {
     list: () => manager.list().servers.map(({ id, address }) => ({ id, address })),
     exec: manager.exec,
+    readFile: manager.readFile,
   });
   registerTools(ctx, manager);
   if (ctx.webServer) registerStreams(ctx, manager);
@@ -72,18 +73,15 @@ export async function apply(ctx: HostContext) {
       async fetch(request) {
         const headers = { 'Cache-Control': 'no-store' };
         if (request.headers.get('x-dsh-multi-server') !== '1') return new Response(null, { status: 403 });
-        if (request.headers.get('content-type')?.split(';')[0] !== type) return new Response(null, { status: 415 });
+        if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== type)
+          return new Response(null, { status: 415 });
         try {
           if (upload) {
             check(request.body);
             const params = new URL(request.url).searchParams;
             const get = (key: string) => params.get(key) ?? '';
             const size = Number(get('size'));
-            check(
-              Number.isSafeInteger(size) &&
-                size >= 0 &&
-                (!request.headers.has('content-length') || Number(request.headers.get('content-length')) === size),
-            );
+            check(Number.isSafeInteger(size) && size >= 0);
             const value = await manager.remote(
               get('id'),
               {

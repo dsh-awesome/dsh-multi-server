@@ -28,7 +28,7 @@ import {
 } from '../../shared';
 import type { DshAccess, SavedServer } from '../config/settings';
 import { check, errorCode, ServerError } from '../errors';
-import { relay, RelayUnavailable } from './elevation';
+import { asRoot, fileReader, relay, RelayUnavailable } from './elevation';
 import { install, readConfig } from './install';
 import { monitorCommand, parseSample, type Counters } from './monitor';
 import { call, identify } from './remote';
@@ -368,6 +368,18 @@ export class Device {
   private closeCallback() {
     this.callback?.close();
     this.callback = undefined;
+  }
+
+  async readFile(file: string, signal: AbortSignal, elevation?: Elevation) {
+    const saved = elevation || this.accessFailed || !this.access?.elevation ? undefined : this.access;
+    const stop = AbortSignal.any([signal, this.lifetime.signal, AbortSignal.timeout(25000)]);
+    const input = fileReader(file);
+    const result = await this.authorized(saved, () =>
+      this.use((client) => asRoot(client, stop, input, elevation ?? saved?.elevation)),
+    );
+    check(!result.truncated && result.exitCode !== 2, 'limit');
+    check(result.exitCode === 0, 'operation');
+    return result.stdout;
   }
 
   exec(command: string, signal: AbortSignal, input?: string) {

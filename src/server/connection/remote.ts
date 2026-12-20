@@ -70,7 +70,8 @@ export async function identify(client: Client, path: Route, localId: string) {
   check(
     version === 1 &&
       typeof id === 'string' &&
-      /^[a-f0-9-]{36}$/.test(id) &&
+      !!id.trim() &&
+      id.length <= 256 &&
       typeof name === 'string' &&
       name.length <= 255,
   );

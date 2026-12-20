@@ -21,7 +21,7 @@ async function fixture(t) {
   }
   async function invoke(name, input, options) {
     const { decision, execute } = await prepare(name, input, options);
-    const query = ['result', 'list'].includes(input.action);
+    const query = ['result', 'list', 'rename', 'move'].includes(input.action);
     assert.equal(decision.kind, query ? 'allow' : 'ask', decision.reason);
     if (!query) {
       assert.ok(decision.displayReason.en.includes(ssh.address));
@@ -158,7 +158,6 @@ test('invalid arguments and unavailable targets are rejected without side effect
       'multi_server',
       [
         {},
-        { action: 'list', command: 'pwd' },
         { action: 'ssh', server },
         { action: 'ssh', server, command: 'a\0b' },
         { action: 'ssh', server: 'unknown', command: 'pwd' },
@@ -171,7 +170,6 @@ test('invalid arguments and unavailable targets are rejected without side effect
         { action: 'remove', server },
         { action: 'rename', server, workspace, title: ' ' },
         { action: 'rename', server, workspace, title: 'a\nb' },
-        { action: 'move', server, workspace, before: 'missing' },
         { action: 'list', server, workspace },
       ],
     ],

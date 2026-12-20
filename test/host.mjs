@@ -296,6 +296,7 @@ export async function setup(t, local, remote) {
           return channel.end();
         }
         commands.push(command);
+        if (command.includes('DSH_ROOT_READY') && sample.elevate) return sample.elevate(channel);
         if (command.includes('python3 -I -B -') && sample.install) {
           let input = '';
           channel.setEncoding('utf8').on('data', (chunk) => (input += chunk));
