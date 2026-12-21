@@ -8,7 +8,6 @@ import {
   type Maintenance,
   type PluginChange,
   type Server,
-  type Setup,
   type Snapshot,
 } from '../../shared';
 import { useMaintenance, type OnStarted } from '../hooks/use-request';
@@ -20,7 +19,7 @@ import { Field } from './Field';
 interface Props {
   server: Server;
   data: Snapshot;
-  intent: { kind: Exclude<Setup, 'installDsh'> } | PluginChange;
+  intent: { kind: 'updateBridge' | 'grantAccess' } | (PluginChange & { kind: Exclude<PluginChange['kind'], 'enable'> });
   close: () => void;
   refresh: OnStarted;
 }
@@ -32,7 +31,7 @@ export function ManageDialog({ server, data, intent, close, refresh }: Props) {
   const version = versionInput.trim() || undefined;
   const { submit, pending, error } = useMaintenance(server.id, refresh, close);
   const { kind } = intent;
-  const [user] = React.useState(data.runAs);
+  const user = data.runAs;
   const install = kind === 'install';
   const update = kind === 'update';
   const label = text.actions[kind].label;
@@ -67,9 +66,7 @@ export function ManageDialog({ server, data, intent, close, refresh }: Props) {
       confirmLabel={label}
       danger={kind === 'remove'}
       pending={pending}
-      disabled={
-        busy || (kind === 'grantAccess' && (!user || user !== data.runAs)) || ('name' in change && !validChange(change))
-      }
+      disabled={busy || (kind === 'grantAccess' && !user) || ('name' in change && !validChange(change))}
       error={error}
       onConfirm={() => submit(change)}
       onCancel={close}

@@ -292,12 +292,11 @@ test('invalid specs and protected plugin changes fail closed', async (t) => {
   assert.deepEqual(calls, []);
 });
 
-test('oneclick settings load only on request, filter private fields and work without the bridge', async (t) => {
+test('oneclick settings load only on request, filter private fields and surface sanitized failures', async (t) => {
   const { commands, sample, local, id, inspect, start, finish } = await pair(t);
-  const revision = 'a'.repeat(64);
-  const settings = { ...options, version: '0.3.1', revision };
+  const settings = { ...options, version: '0.3.1' };
   const load = () => local.call('dshConfig', { id });
-  const change = { kind: 'configureDsh', revision, options: { user: 'root', domain: '', https: false } };
+  const change = { kind: 'configureDsh', options: { user: 'root', domain: '', https: false } };
   for (const mode of ['cli', 'desktop']) {
     sample.output = 'dsh missing\ndeployment ' + mode + '\n';
     assert.equal((await load()).error, 'configRead');
@@ -306,26 +305,29 @@ test('oneclick settings load only on request, filter private fields and work wit
   sample.output = 'dsh denied\ndeployment oneclick\n';
   await inspect();
   for (const invalid of [
-    { ...change, revision: undefined },
-    { ...change, revision: 'x'.repeat(64) },
     { ...change, options: null },
     { ...change, options: { ...options, version: '0.3.1' } },
   ])
     assert.equal((await start(invalid)).error, 'invalid');
   assert.deepEqual(commands, []);
   const tasks = [];
-  let reply = JSON.stringify({ ...settings, token: 'private' });
+  let reply = JSON.stringify({ ...settings, revision: 'a'.repeat(64), token: 'private' });
+  let exitCode = 0;
   sample.install = (input, channel) => {
     const payload = input.match(/base64\.b64decode\('([A-Za-z0-9+/=]+)'\)/)[1];
     tasks.push(JSON.parse(inflateSync(Buffer.from(payload, 'base64'))));
     channel.write(reply + '\n');
-    channel.exit(0);
+    channel.exit(exitCode);
     channel.end();
   };
   assert.deepEqual(await load(), settings);
   assert.deepEqual(tasks[0], { kind: 'dshConfig' });
   reply = JSON.stringify({ ...settings, domain: 'https://invalid' });
   assert.equal((await load()).error, 'configRead');
+  reply = JSON.stringify({ error: 'configRead', detail: '已有一个管理进程正在运行' });
+  exitCode = 1;
+  assert.deepEqual(await load(), { error: 'configRead', detail: '已有一个管理进程正在运行' });
+  exitCode = 0;
   reply = 'ok';
   assert.equal(
     (await start({ ...change, options: { ...change.options, extra: 'ignored' }, files: {}, oneclick: 'ignored' }))
@@ -334,8 +336,26 @@ test('oneclick settings load only on request, filter private fields and work wit
   );
   assert.equal((await finish()).state, 'applied');
   assert.deepEqual(tasks.at(-1), { ...change, deployment: 'oneclick' });
-  reply = 'staleConfig';
+  reply = JSON.stringify({ error: 'configSave', detail: '操作未完成。端口 80 已被占用。' });
+  exitCode = 1;
   await start({ ...change, options });
-  assert.equal((await finish()).error, 'staleConfig');
+  const failed = await finish();
+  assert.equal(failed.error, 'configSave');
+  assert.equal(failed.detail, '操作未完成。端口 80 已被占用。');
   assert.ok(commands.every((c) => c.includes('sudo -n') && !c.includes(options.domain)));
+});
+
+test('grantAccess defers service-account verification to the remote relay layer', async (t) => {
+  const { sample, start, finish } = await pair(t);
+  sample.output = 'dsh denied\ndeployment oneclick\nrunAs dsh-web\n';
+  let relayed = false;
+  sample.elevate = (channel) => {
+    relayed = true;
+    channel.exit(1);
+    channel.end();
+  };
+  const job = await start({ kind: 'grantAccess', user: 'root' });
+  assert.equal(job.state, 'running');
+  assert.equal((await finish()).error, 'sudo');
+  assert.equal(relayed, true);
 });

@@ -54,6 +54,17 @@ test('host bridge reuses a saved connection without exposing credentials', async
   const result = await bridge.exec(id, 'cat', AbortSignal.timeout(3000), data);
   assert.equal(result.stdout, data);
   assert.equal(attempts.length, count);
+  const noInput = await bridge.exec(id, 'long', AbortSignal.timeout(3000));
+  assert.equal(noInput.stdout.length, 20000);
+  assert.equal(noInput.truncated, false);
+  const huge = await bridge.exec(id, 'huge', AbortSignal.timeout(3000));
+  assert.equal(huge.stdout.length, 512 * 1024);
+  assert.equal(huge.truncated, true);
+  const stop = new AbortController();
+  const pending = bridge.exec(id, 'wait', stop.signal);
+  stop.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal((await bridge.exec(id, 'ok', AbortSignal.timeout(3000))).exitCode, 0);
   await local.call('remove', { id });
   assert.deepEqual(bridge.list(), []);
   assert.throws(() => bridge.exec(id, 'cat', AbortSignal.timeout(3000)), /missing/);

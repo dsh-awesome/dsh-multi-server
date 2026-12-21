@@ -47,10 +47,19 @@ export async function host(t) {
     cancel: () => {
       session.running = false;
     },
+    attachment: async ({ attachment }) => ({ attachment, data: 'AAAA' }),
     state: async () => ({ pendingInput: [], running: session.running, queue: [] }),
     events: async ({ beforeSeq }) => ({
       records: [
         ...(session.malformed ? [{ event: { seq: 7, time: NaN, type: 'turn/start', data: { turn: 2 } } }] : []),
+        ...(session.image
+          ? [
+              record(7, 'user/message', {
+                source: { kind: 'user' },
+                content: [{ type: 'image', attachment: session.image }],
+              }),
+            ]
+          : []),
         record(6, 'assistant/message', {
           message: { source: { kind: 'llm', provider: 'example', model: 'example' }, content: [text('Done')] },
         }),
@@ -236,7 +245,7 @@ export async function setup(t, local, remote) {
   const commands = [];
   const attempts = [];
   const clients = new Set();
-  const sample = { requests: 0, deny: false };
+  const sample = { requests: 0, streams: 0, deny: false };
   const server = new Server({ ident: 'OpenSSH_9.6', hostKeys: [hostKey.private] }, (client) => {
     clients.add(client);
     client.on('error', () => {});
@@ -254,6 +263,7 @@ export async function setup(t, local, remote) {
       auth.reject(['password', 'publickey']);
     });
     client.on('openssh.streamlocal', (accept, reject, { socketPath }) => {
+      sample.streams++;
       if (sample.deny || !remote || String(socketPath) !== remote.socket) return reject();
       const upstream = createConnection(remote.socket);
       upstream.once('connect', () => {
@@ -285,15 +295,22 @@ export async function setup(t, local, remote) {
         const channel = open();
         channel.on('error', () => {});
         if (monitoring) {
-          channel.write(
-            (command.includes('sleep 0.3')
-              ? 'cpu 20 0 10 70 0 0 0 0\nnet 500 50\nuptime 100\nbegin\ncpu 35 0 20 145 0 0 0 0\nnet 5500 1050\nuptime 105\n'
-              : 'begin\ncpu 65 0 30 205 0 0 0 0\nnet 9500 1650\nuptime 107\n') +
-              'memory 512 128\ndisk 100 50 50\ncores 2\n' +
-              (sample.output ?? (remote ? 'socket ' + remote.socket + '\ndsh inactive\n' : 'dsh absent\n')),
-          );
-          channel.exit(0);
-          return channel.end();
+          const reply = () => {
+            channel.write(
+              (command.includes('sleep 0.3')
+                ? 'cpu 20 0 10 70 0 0 0 0\nnet 500 50\nuptime 100\nbegin\ncpu 35 0 20 145 0 0 0 0\nnet 5500 1050\nuptime 105\n'
+                : 'begin\ncpu 65 0 30 205 0 0 0 0\nnet 9500 1650\nuptime 107\n') +
+                'memory 512 128\ndisk 100 50 50\ncores 2\n' +
+                (sample.output ?? (remote ? 'socket ' + remote.socket + '\ndsh inactive\n' : 'dsh absent\n')),
+            );
+            channel.exit(0);
+            channel.end();
+          };
+          if (sample.hold) {
+            void sample.hold.then(reply);
+            return;
+          }
+          return reply();
         }
         commands.push(command);
         if (command.includes('DSH_ROOT_READY') && sample.elevate) return sample.elevate(channel);
@@ -312,7 +329,7 @@ export async function setup(t, local, remote) {
           });
           return;
         }
-        channel.write(command === 'long' ? 'x'.repeat(20000) : 'ready\n');
+        channel.write(command === 'long' ? 'x'.repeat(20000) : command === 'huge' ? 'x'.repeat(600000) : 'ready\n');
         channel.stderr.write('warning\n');
         channel.exit(command === 'fail' ? 1 : 0);
         channel.end();

@@ -74,15 +74,9 @@ export function workspaceOperation(input: unknown): Operation {
   return { action, workspace };
 }
 
-type Target = Exclude<WorkspaceChange, { action: 'rename' | 'move' }> | { action: 'dispatch'; workspace: string };
+type Target = { action: 'archive_all_sessions' | 'dispatch'; workspace: string };
 
 export function workspacePrompt(address: string, request: Target, items: WorkspaceSummary[]) {
-  if (request.action === 'create') {
-    return {
-      en: `Create a workspace at ${request.path} on ${address}? DSH may also create the directory.`,
-      zh: `在 ${address} 上为 ${request.path} 创建工作区？如果目录不存在，DSH 会尝试一并创建。`,
-    };
-  }
   function label(id: string) {
     const row = items.find((item) => item.id === id);
     check(row, 'missing');
@@ -105,11 +99,6 @@ export function workspacePrompt(address: string, request: Target, items: Workspa
       return {
         en: `Archive all sessions in ${target.en} on ${address}? If any work is running, no sessions will be archived.`,
         zh: `归档 ${address} 上工作区${target.zh}的全部会话？如果仍有任务在运行，本次不会归档任何会话。`,
-      };
-    case 'remove':
-      return {
-        en: `Remove ${target.en} from the workspace list on ${address}? The directory and sessions will be kept.`,
-        zh: `从 ${address} 的工作区列表中移除${target.zh}？目录和会话记录都会保留。`,
       };
   }
 }

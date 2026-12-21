@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { Client, type AnyAuthMethod, type ClientChannel, type ConnectConfig } from 'ssh2';
 
-import { messageLimit, type SshLogin } from '../../shared';
+import type { SshLogin } from '../../shared';
 import { sshAddress } from '../config/ssh';
 import { ServerError } from '../errors';
 
@@ -101,19 +101,23 @@ export function dial(address: string, signal: AbortSignal, access: Access) {
   return connect(address, signal, access) as Promise<Client>;
 }
 
+export function abortReason(signal: AbortSignal): unknown {
+  return signal.reason?.name === 'TimeoutError' ? new ServerError('timeout') : signal.reason;
+}
+
 export function execute(
   client: Client,
   command: string,
   signal: AbortSignal,
   input: string | ((stream: ClientChannel) => void) = '',
 ) {
-  signal.throwIfAborted();
+  if (signal.aborted) return Promise.reject(abortReason(signal));
   return new Promise<{ exitCode: number | null; signal?: string; stdout: string; stderr: string; truncated: boolean }>(
     (resolve, reject) => {
       let close: (() => void) | undefined;
       const cancel = () => {
         cleanup();
-        reject(new ServerError(signal.reason?.name === 'TimeoutError' ? 'timeout' : 'sshOffline'));
+        reject(abortReason(signal));
         close?.();
       };
       function cleanup() {
@@ -138,7 +142,7 @@ export function execute(
         let stdout = '',
           stderr = '',
           truncated = false;
-        const limit = input ? 512 * 1024 : messageLimit;
+        const limit = 512 * 1024;
         function append(previous: string, chunk: string) {
           const value = previous + chunk;
           if (value.length > limit) truncated = true;
@@ -162,7 +166,6 @@ export function execute(
   );
 }
 
-// Listens on a local loopback port and forwards each connection to host:port on the SSH server.
 export function tunnel(client: Client, { host, port }: { host: string; port: number }) {
   const server = createServer((socket) => {
     client.forwardOut('127.0.0.1', 0, host, port, (error, channel) => {

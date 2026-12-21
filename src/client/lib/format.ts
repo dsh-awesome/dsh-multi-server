@@ -3,7 +3,6 @@ import { text } from '../locale';
 
 const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
 
-// Shown in place of a missing reading, as the host does. Labels for assistive technology use words instead.
 export const placeholder = '—';
 
 export function shortAddress(address: string) {

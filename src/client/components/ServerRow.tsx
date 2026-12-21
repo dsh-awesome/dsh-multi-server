@@ -26,7 +26,6 @@ export function ServerRow({ server, onOpen }: { server: Server; onOpen: () => vo
   const address = shortAddress(server.address);
   const title = server.note ? `${server.note}（${address}）` : address;
   const { cpu, memory, disk, download } = data?.resources ?? {};
-  // The same four readings, in the same order, as the status panel's sidebar summary.
   const readings: [label: string, value?: number, reading?: string][] = [
     [text.resources.cpu, cpu],
     [text.resources.short.memory, memory && share(memory.used, memory.total)],
@@ -45,7 +44,6 @@ export function ServerRow({ server, onOpen }: { server: Server; onOpen: () => vo
             <span>{tag}</span>
           </Tag>
         )}
-        {/* The readings already show that a server is online, so only the other states get a label. */}
         {(error || !data) && (
           <span className="state">
             <StateDot state={error ? 'idle' : 'ongoing'} />

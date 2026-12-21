@@ -1,7 +1,10 @@
 import type { ErrorCode } from '../shared';
 
 export class ServerError extends Error {
-  constructor(readonly code: ErrorCode) {
+  constructor(
+    readonly code: ErrorCode,
+    readonly detail?: string,
+  ) {
     super(code);
   }
 }

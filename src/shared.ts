@@ -76,7 +76,6 @@ export interface Snapshot {
   deployment?: 'oneclick' | 'cli' | 'desktop';
   runAs?: InstallOptions['user'];
   plugins?: boolean;
-  // The Multi Server version the remote reports.
   release?: string;
   job?: Job;
 }
@@ -90,21 +89,14 @@ export interface InstallOptions {
   https: boolean;
   version: string;
 }
-export interface DshConfig extends InstallOptions {
-  revision: string;
-}
 export type SetupIntent =
   | { kind: 'installDsh'; options: InstallOptions }
-  | { kind: 'configureDsh'; revision: string; options: Omit<InstallOptions, 'version'> & { version?: string } }
+  | { kind: 'configureDsh'; options: Omit<InstallOptions, 'version'> & { version?: string } }
   | { kind: 'grantAccess'; user: InstallOptions['user'] }
   | { kind: 'installBridge' | 'updateBridge' | 'startDsh' };
 
 export function canConfigure({ deployment, dsh }: Snapshot) {
   return deployment === 'oneclick' && ['ready', 'inactive', 'missing', 'denied'].includes(dsh);
-}
-
-export function validRevision(value: unknown): value is string {
-  return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 }
 
 export function validDomain(value: unknown): value is string {
@@ -129,9 +121,7 @@ export function validSettings(options: Omit<InstallOptions, 'version'>) {
 export interface Account {
   signedIn: boolean;
   attempt?: { phase: string; authorizeUrl?: string };
-  // The remote web server. Sign-in tunnels the browser callback to it over SSH.
   callback?: { host: string; port: number };
-  // Read for a signed-in account when the query carries client metadata. A failed read is left out.
   contact?: string;
   balance?: { wallets: Wallet[]; bonus: Wallet[] };
   links?: { usage: string; topUp: string };
@@ -167,6 +157,7 @@ export interface Job {
   kind: Maintenance['kind'];
   state: 'running' | 'failed' | 'access-required' | Application;
   error?: ErrorCode;
+  detail?: string;
   started: number;
 }
 
@@ -250,7 +241,6 @@ export function pluginFields(section: PluginSection) {
   return fields;
 }
 
-// Jobs that change DSH itself. The DSH panel shows their progress in place of its status line.
 export function changesDsh({ kind }: Job) {
   return ['installDsh', 'configureDsh', 'installBridge', 'updateBridge', 'startDsh', 'grantAccess'].includes(kind);
 }
@@ -259,7 +249,6 @@ export function needsBridge({ dsh, plugins }: Snapshot) {
   return dsh === 'missing' || (dsh === 'ready' && plugins === undefined);
 }
 
-// The desktop app installs plugins itself, so a desktop device gets no remote setup action.
 export function setupFor(snapshot: Snapshot): Setup | undefined {
   const { dsh, deployment } = snapshot;
   if (dsh === 'absent') return 'installDsh';
@@ -270,7 +259,6 @@ export function setupFor(snapshot: Snapshot): Setup | undefined {
   if (dsh === 'ready' && outdated(snapshot.release)) return 'updateBridge';
 }
 
-// Compares the numeric parts only. A remote that reports no version is older than this build.
 function outdated(remote: string | undefined) {
   if (!remote) return true;
   const parts = (version: string) => version.split('-')[0].split('.').map(Number);
@@ -324,7 +312,8 @@ export type WorkspaceChange =
   | { action: 'create'; path: string }
   | { action: 'rename'; workspace: string; title: string }
   | { action: 'move'; workspace: string; before?: string }
-  | { action: 'archive_all_sessions' | 'remove'; workspace: string };
+  | { action: 'archive_all_sessions'; workspace: string }
+  | { action: 'remove'; workspace: string };
 
 export interface Session {
   id: string;
@@ -442,7 +431,6 @@ export type RemoteCommand =
   | { action: 'workspaceList' }
   | { action: 'workspaceChange'; change: WorkspaceChange }
   | { action: 'pluginChange'; change: PluginChange }
-  // The local server sets origin to its end of the SSH tunnel.
   | { action: 'account'; change: 'signIn' | 'cancel' | 'signOut'; client: AccountClient; origin?: string }
   | (BridgeCall & { action: 'rpc' })
   | { action: 'settings'; endpoint: string; args: Record<string, unknown> }
@@ -540,7 +528,6 @@ const errors = [
   'oneclickIntegrity',
   'configRead',
   'configSave',
-  'staleConfig',
   'sudo',
   'sudoAuth',
   'rootAuth',

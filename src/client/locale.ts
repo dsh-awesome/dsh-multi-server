@@ -19,6 +19,7 @@ const zhCommon = {
   loading: '加载中…',
   retry: '重试',
   thisComputer: '本机',
+  errorDetail: (summary: string, detail: string) => `${summary}：${detail}`,
 };
 
 const zh = {
@@ -64,9 +65,7 @@ const zh = {
     desktop: '请在远程设备的 DSH 桌面端安装或更新多机管理',
     title: 'DSH 设置',
     confirm: {
-      installBridge: '安装多机管理？',
       updateBridge: '更新多机管理？',
-      startDsh: '启动 DSH？',
       grantAccess: (user: string) => `以 ${user} 身份访问 DSH 和终端？`,
     },
     update: (address: string, version: string) => `${address} 上的多机管理将更新到 ${version}，DSH 重启后生效。`,
@@ -122,6 +121,7 @@ const zh = {
     save: '保存',
     invalidValue: '请输入有效的值',
     saveFailed: '无法保存插件设置，请检查输入的值',
+    saveConflict: '插件设置已更改，请重新打开设置后再保存',
     showDisabled: (count: number) => `显示 ${count} 个未启用的插件`,
     hideDisabled: '隐藏未启用的插件',
     package: 'npm 包名',
@@ -132,7 +132,6 @@ const zh = {
     confirm: {
       update: (name: string) => `更新“${name}”？`,
       remove: (name: string) => `卸载“${name}”？`,
-      enable: (name: string) => `启用“${name}”？`,
       disable: (name: string) => `停用“${name}”？`,
     },
     consequence: {
@@ -201,7 +200,6 @@ const zh = {
     attention: '请在远程设备上确认',
     folders: '无法上传文件夹，请选择文件',
     dropBlocked: '当前无法添加文件或图片',
-    // Match the host's session rows.
     time: ({ unit, n }: RelativeTime) =>
       unit === 'now' ? '刚刚' : n + { minutes: '分钟', hours: '小时', days: '天', months: '个月', years: '年' }[unit],
   },
@@ -240,7 +238,6 @@ const zh = {
     rootAuth: '无法切换到 root，请检查密码和 su 权限',
     configRead: '无法读取 DSH 设置，请确认服务器上的 DSH 由一键部署安装',
     configSave: '无法应用 DSH 设置，请检查远程服务、域名和版本后重试',
-    staleConfig: 'DSH 设置已更改，请重新打开设置后再保存',
     oneclick: 'DSH 安装失败，请检查数据目录、端口和网络',
     oneclickDownload: '无法下载 dsh-oneclick，请检查服务器能否访问 raw.githubusercontent.com',
     oneclickIntegrity: '安装脚本校验失败，已停止执行',
@@ -263,6 +260,7 @@ const enCommon: typeof zhCommon = {
   loading: 'Loading…',
   retry: 'Retry',
   thisComputer: 'This computer',
+  errorDetail: (summary, detail) => `${summary} ${detail}`,
 };
 
 const en: typeof zh = {
@@ -308,9 +306,7 @@ const en: typeof zh = {
     desktop: 'Install or update Multi Server in the DSH desktop app on the remote device.',
     title: 'DSH settings',
     confirm: {
-      installBridge: 'Install Multi Server?',
       updateBridge: 'Update Multi Server?',
-      startDsh: 'Start DSH?',
       grantAccess: (user) => `Access DSH and the terminal as ${user}?`,
     },
     update: (address, version) =>
@@ -367,6 +363,7 @@ const en: typeof zh = {
     save: 'Save',
     invalidValue: 'Enter a valid value.',
     saveFailed: 'Could not save plugin settings. Check the values and try again.',
+    saveConflict: 'Plugin settings changed. Reopen settings before saving.',
     showDisabled: (count) => (count === 1 ? 'Show 1 disabled plugin' : `Show ${count} disabled plugins`),
     hideDisabled: 'Hide disabled plugins',
     package: 'npm package',
@@ -377,7 +374,6 @@ const en: typeof zh = {
     confirm: {
       update: (name) => `Update “${name}”?`,
       remove: (name) => `Uninstall “${name}”?`,
-      enable: (name) => `Enable “${name}”?`,
       disable: (name) => `Disable “${name}”?`,
     },
     consequence: {
@@ -495,7 +491,6 @@ const en: typeof zh = {
     configRead:
       'Could not read DSH settings. Check that DSH on the server was installed with the one-click deployment.',
     configSave: 'Could not apply DSH settings. Check the remote service, domain and version, then try again.',
-    staleConfig: 'Remote settings changed. Reopen settings before saving.',
     oneclick: 'Could not install DSH. Check the data directory, ports and network.',
     oneclickDownload: 'Could not download dsh-oneclick. Check that the server can reach raw.githubusercontent.com.',
     oneclickIntegrity: 'The script failed verification and did not run.',
@@ -515,14 +510,13 @@ type Locale = ClientContext['locale'];
 const select = (language: string) => (language.startsWith('zh') ? zh : en);
 let source: Locale | undefined;
 
-// Reassigned when the host language changes; modules read it at render time.
 export let text = select(document.documentElement.lang);
 
 export function bindLocale(locale: Locale) {
   source = locale;
   current();
   // Slot labels read `text` outside React, so keep it current even when no view re-renders.
-  locale.subscribe(current);
+  return locale.subscribe(current);
 }
 
 function current() {
@@ -534,7 +528,6 @@ function subscribe(notify: () => void) {
   return source ? source.subscribe(notify) : () => {};
 }
 
-/** Re-renders a slot view when the host language changes. */
 export function localized<P extends object>(View: React.ComponentType<P>) {
   return function Localized(props: P) {
     React.useSyncExternalStore(subscribe, current);

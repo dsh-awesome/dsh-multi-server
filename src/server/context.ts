@@ -111,7 +111,7 @@ export interface PluginManager {
 export interface Execution {
   name: string;
   arguments: unknown;
-  agent?: { id: string };
+  agent?: { id: string; session?: object };
   signal: AbortSignal;
 }
 
@@ -121,7 +121,13 @@ type Decision = {
   displayReason?: { en: string; zh: string };
 };
 
+interface ToolServices {
+  permissionPresets: { current(session: object): string };
+  sandboxPolicy: { resolve(input: { session: object }): { mode: string } };
+}
+
 export interface ToolContext {
+  get?<K extends keyof ToolServices>(name: K): ToolServices[K] | undefined;
   tools: { register(tool: object): () => void };
   on(
     event: 'tools/pre-execute',
@@ -130,20 +136,22 @@ export interface ToolContext {
   ): void;
 }
 
+interface SessionServices {
+  systemPrompt: {
+    context(entry: {
+      name: string;
+      order: number;
+      interpolate: boolean;
+      text(context: { agent?: object }): string;
+    }): () => void;
+  };
+  pluginManager: PluginManager;
+  settings: PluginSettings;
+  deepseekAccount: DeepSeekAccount;
+}
+
 export interface Sessions {
-  get(name: 'systemPrompt'):
-    | {
-        context(entry: {
-          name: string;
-          order: number;
-          interpolate: boolean;
-          text(context: { agent?: object }): string;
-        }): () => void;
-      }
-    | undefined;
-  get(name: 'pluginManager'): PluginManager | undefined;
-  get(name: 'settings'): PluginSettings | undefined;
-  get(name: 'deepseekAccount'): DeepSeekAccount | undefined;
+  get<K extends keyof SessionServices>(name: K): SessionServices[K] | undefined;
   webServer?: { protocol: 'http:' | 'https:'; host: string; port?: number };
   connection: {
     browserPeer: object;
@@ -228,7 +236,8 @@ export interface Sessions {
   };
 }
 
-export interface HostContext extends Sessions, ToolContext {
+export interface HostContext extends Omit<Sessions, 'get'>, Omit<ToolContext, 'get'> {
+  get<K extends keyof (SessionServices & ToolServices)>(name: K): (SessionServices & ToolServices)[K] | undefined;
   provide(
     name: 'dshMultiServer',
     value: {

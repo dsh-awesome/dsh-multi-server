@@ -16,7 +16,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client';
 
 import type { Plugin, PluginChange, Server, Snapshot } from '../../shared';
-import { useQuery } from '../hooks/use-request';
+import { useMaintenance, useQuery } from '../hooks/use-request';
 import { text } from '../locale';
 import { Callout } from './Callout';
 import { Loading } from './Loading';
@@ -36,7 +36,6 @@ const statusIcons = {
   broken: IconWarningOutlineRegular,
 };
 
-// Same fallback as the host plugin page: a missing or undecodable icon shows the default artwork.
 function PluginIcon({ src }: { src?: string }) {
   const [failed, setFailed] = React.useState(false);
   return (
@@ -67,12 +66,13 @@ export function PluginList(props: Props) {
     server: { id },
     data: { job },
   } = props;
-  const [intent, choose] = React.useState<PluginChange>();
+  const [intent, choose] = React.useState<PluginChange & { kind: Exclude<PluginChange['kind'], 'enable'> }>();
   const [editing, edit] = React.useState<{ name: string; sections: string[] }>();
   const [expanded, setExpanded] = React.useState(false);
   const { data, error, refresh } = useQuery<Plugin[]>({ action: 'remote', id, command: { action: 'plugins' } }, 60000);
-  const busy = job?.state === 'running';
-  const completed = busy ? undefined : job?.started;
+  const action = useMaintenance(id, props.refresh);
+  const busy = job?.state === 'running' || action.pending;
+  const completed = job?.state === 'running' ? undefined : job?.started;
   const lastRefresh = React.useRef(completed);
   React.useEffect(() => {
     if (completed === undefined || completed === lastRefresh.current) return;
@@ -114,6 +114,7 @@ export function PluginList(props: Props) {
         </Tooltip>
       </div>
       {error && <Callout state="alert" message={text.errors[error]} onRetry={refresh} />}
+      {action.error && <Callout state="alert" message={text.errors[action.error]} onDismiss={action.clearError} />}
       {!data && !error && <Loading label={text.common.loading} />}
       {data?.length === 0 && <p className="note">{text.plugins.empty}</p>}
       {shown?.map(({ name, version, icon, enabled, locked, removable, updatable, broken, settings }) => (
@@ -151,7 +152,11 @@ export function PluginList(props: Props) {
                 checked={enabled}
                 label={name}
                 disabled={busy || (broken && !enabled)}
-                onChange={(next) => choose({ kind: next ? 'enable' : 'disable', name })}
+                onChange={(next) => {
+                  action.clearError();
+                  if (next) void action.submit({ kind: 'enable', name });
+                  else choose({ kind: 'disable', name });
+                }}
               />
             </div>
           )}

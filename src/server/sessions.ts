@@ -52,7 +52,6 @@ async function catalog({ workspaceRegistry, sessionController }: Sessions, signa
   return groups;
 }
 
-// Platform requests carry the client's language and time zone, and the DSH version.
 async function clientOf(host: Sessions, { locale, timezoneOffsetSeconds }: Partial<AccountClient>) {
   check(typeof locale === 'string' && locale.length <= 35 && Number.isSafeInteger(timezoneOffsetSeconds));
   // DSH packages share one version. The plugin manager lists bundles only, and every profile has dsh-base.

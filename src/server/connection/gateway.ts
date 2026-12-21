@@ -22,7 +22,6 @@ const calls = new Set([
   'terminal/handBack',
 ]);
 const streams = new Set(['workspaceFiles/changes', 'terminal/attach', 'terminal/retain', 'terminal/watch']);
-// What the host's Models settings reads and writes.
 const settingsCalls = new Set([
   'settings/describe',
   'settings/mutate',

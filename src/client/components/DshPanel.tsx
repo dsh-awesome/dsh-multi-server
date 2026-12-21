@@ -1,12 +1,13 @@
 import * as React from 'react';
 import { Button, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client';
 
-import { canConfigure, changesDsh, setupFor, type Server, type Setup, type Snapshot } from '../../shared';
-import type { OnStarted } from '../hooks/use-request';
+import { canConfigure, changesDsh, setupFor, type Server, type Snapshot } from '../../shared';
+import { useMaintenance, type OnStarted } from '../hooks/use-request';
 import { text } from '../locale';
 import { DshSettingsDialog } from './DshSettingsDialog';
 import { ManageDialog } from './ManageDialog';
 import { ModelsDialog } from './ModelsDialog';
+import { Notice } from './Notice';
 
 interface Props {
   server: Server;
@@ -16,10 +17,11 @@ interface Props {
 
 export function DshPanel(props: Props) {
   const { server, data, refresh } = props;
-  const [intent, choose] = React.useState<Setup | 'configureDsh' | 'models'>();
+  const [intent, choose] = React.useState<'installDsh' | 'configureDsh' | 'updateBridge' | 'grantAccess' | 'models'>();
+  const action = useMaintenance(server.id, refresh);
   const { dsh, job } = data;
-  const busy = job?.state === 'running';
-  const progress = job && busy && changesDsh(job) ? job.kind : undefined;
+  const busy = job?.state === 'running' || action.pending;
+  const progress = job && job.state === 'running' && changesDsh(job) ? job.kind : undefined;
   const setup = setupFor(data);
   return (
     <section className="card">
@@ -39,11 +41,21 @@ export function DshPanel(props: Props) {
           </Button>
         )}
         {setup && (
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => choose(setup)}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => {
+              action.clearError();
+              if (setup === 'startDsh' || setup === 'installBridge') void action.submit({ kind: setup });
+              else choose(setup);
+            }}
+          >
             {text.actions[setup].label}
           </Button>
         )}
       </div>
+      {action.error && <Notice>{text.errors[action.error]}</Notice>}
       {intent &&
         (intent === 'models' ? (
           <ModelsDialog server={server} close={() => choose(undefined)} />

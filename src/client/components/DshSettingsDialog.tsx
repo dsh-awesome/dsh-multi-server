@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { Checkbox, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client';
 
-import { dshVersions, validDomain, type DshConfig, type InstallOptions, type Server } from '../../shared';
+import { dshVersions, validDomain, type InstallOptions, type Server } from '../../shared';
 import { useAction, useMaintenance, useQuery, type OnStarted } from '../hooks/use-request';
 import { shortAddress } from '../lib/format';
 import { text } from '../locale';
@@ -24,7 +24,7 @@ const defaults: InstallOptions = { user: 'dsh-web', version: dshVersions[0], dom
 
 export function DshSettingsDialog({ server, editing, busy, close, refresh }: Props) {
   const access = React.useId();
-  const config = useQuery<DshConfig>(editing ? { action: 'dshConfig', id: server.id } : null, 0);
+  const config = useQuery<InstallOptions>(editing ? { action: 'dshConfig', id: server.id } : null, 0);
   const unlock = useAction();
   const action = useMaintenance(server.id, refresh, close);
   const [draft, setDraft] = React.useState<Partial<InstallOptions>>({});
@@ -50,7 +50,7 @@ export function DshSettingsDialog({ server, editing, busy, close, refresh }: Pro
         error={unlock.error ?? (config.error === 'sudo' ? undefined : config.error)}
         onCancel={close}
         onConfirm={async (elevation) => {
-          const current = await unlock.run<DshConfig>({ action: 'dshConfig', id: server.id, elevation });
+          const current = await unlock.run<InstallOptions>({ action: 'dshConfig', id: server.id, elevation });
           if (!current) return;
           config.accept(current);
         }}
@@ -67,7 +67,6 @@ export function DshSettingsDialog({ server, editing, busy, close, refresh }: Pro
     if (!config.data) return;
     return action.submit({
       kind: 'configureDsh',
-      revision: config.data.revision,
       options: { user, domain, https, version: version === current.version ? undefined : version },
     });
   }
@@ -81,6 +80,7 @@ export function DshSettingsDialog({ server, editing, busy, close, refresh }: Pro
       pending={action.pending}
       disabled={!config.error && disabled}
       error={config.error ?? action.error}
+      errorDetail={config.error ? config.detail : undefined}
       onConfirm={config.error ? config.refresh : submit}
       onCancel={close}
     >

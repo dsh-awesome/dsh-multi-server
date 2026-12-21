@@ -67,7 +67,7 @@ export function PluginSettingsDialog({ server, name, sections, close }: Props) {
     });
     if (result?.ok) close();
     else if (result)
-      setFailure(result.error?.code === 'settings/conflict' ? text.errors.staleConfig : text.plugins.saveFailed);
+      setFailure(result.error?.code === 'settings/conflict' ? text.plugins.saveConflict : text.plugins.saveFailed);
   }
 
   return (

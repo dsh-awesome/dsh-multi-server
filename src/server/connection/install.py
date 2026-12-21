@@ -27,16 +27,37 @@ ONECLICK_URL = f"https://raw.githubusercontent.com/dsh-awesome/dsh-oneclick/{ONE
 DATA = Path("/var/lib/dsh-web")
 
 
-def require(condition, error):
+def require(condition, error, detail=None):
     if not condition:
-        print(error)
+        print(json.dumps({"error": error, "detail": detail}) if detail else error)
         sys.exit(1)
+
+
+def clean_detail(raw):
+    if not raw:
+        return None
+    text = raw.decode("utf-8", "replace")
+    text = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text)
+    text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]", " ", text)
+    text = re.sub(r"(?i)([?&]token=)[^\s&'\"]+", r"\1[redacted]", text)
+    text = re.sub(
+        r"(?i)(authorization\s*:\s*(?:bearer\s+)?|bearer\s+|(?:token|password|secret)\s*[:=]\s*)\S+",
+        r"\1[redacted]",
+        text,
+    )
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        return None
+    detail = " ".join(lines[-3:])
+    if len(detail) > 300:
+        detail = lines[-1][:300]
+    return detail
 
 
 def fetch_oneclick():
     try:
         with urllib.request.urlopen(ONECLICK_URL, timeout=8) as response:
-            require(response.status == 200 and response.geturl() == ONECLICK_URL, "oneclickDownload")
+            require(response.status == 200, "oneclickDownload")
             script = response.read(256 * 1024)
     except (OSError, http.client.HTTPException):
         require(False, "oneclickDownload")
@@ -47,15 +68,20 @@ def fetch_oneclick():
 def run(*args, error, capture=False, script=None):
     try:
         result = subprocess.run(args, input=script, stdin=None if script is not None else subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL, stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+                                stderr=subprocess.PIPE,
+                                stdout=subprocess.PIPE if capture or error == "bridge" else subprocess.DEVNULL,
                                 timeout=900)
     except subprocess.TimeoutExpired:
         require(False, "timeout")
     except OSError:
         require(False, error)
-    if error == "configSave" and result.returncode == 3:
-        require(False, "staleConfig")
-    require(result.returncode == 0, error)
+    if result.returncode != 0:
+        stderr = result.stderr if isinstance(result.stderr, (bytes, bytearray)) else b""
+        stdout = result.stdout if isinstance(result.stdout, (bytes, bytearray)) else b""
+        if error == "bridge" and re.search(rb"incompatible|engines\.dsh", stderr + b"\n" + stdout, re.I):
+            require(False, "incompatible")
+        detail = clean_detail(stderr) if error in ("oneclick", "configRead", "configSave") else None
+        require(False, error, detail)
     return result.stdout.decode().strip() if capture else None
 
 
@@ -63,9 +89,7 @@ def deploy(task):
     require(ROOT, "sudo")
     require(Path("/run/systemd/system").is_dir() and Path("/etc/debian_version").exists(), "unsupported")
     fresh = task["kind"] == "installDsh"
-    if fresh:
-        require(not ONECLICK.exists(), "conflict")
-    else:
+    if not fresh:
         require(ONECLICK.is_file() and ONECLICK.read_text().startswith("# Managed by dsh-oneclick\n"), "configRead")
         require(DSHCTL.is_file() and not DSHCTL.is_symlink(), "configRead")
         info = DSHCTL.stat()
@@ -79,7 +103,7 @@ def deploy(task):
     if domain and not https:
         args.append("--http")
     if not fresh:
-        args.extend(["--configure", "--if-match", task["revision"]])
+        args.append("--configure")
     if version:
         args.extend(["--version", version])
     if fresh:
@@ -89,7 +113,6 @@ def deploy(task):
 
 
 def oneclick(expected=None):
-    # The unit names the release's dsh and the service account; nothing else in it is needed here.
     unit = ONECLICK.read_text()
     match = re.search(r"^Environment=DSH_BIN=(/opt/dsh-web/releases/[0-9a-f]+/node_modules/.bin/dsh)$", unit, re.M)
     user = re.search(r"^User=(root|dsh-web)$", unit, re.M)
@@ -139,10 +162,6 @@ def relay(user):
 def add_bridge(cli, files):
     require(cli, "unsupported")
     require(shutil.which("pnpm"), "pnpm")
-    manifest = json.loads(base64.b64decode(files["package.json"]))
-    version = run(cli, "--version", capture=True, error="unsupported")
-    supported = {tuple(v.strip().split(".")[:2]) for v in manifest["engines"]["dsh"].split("||")}
-    require(tuple(version.split(".")[:2]) in supported, "incompatible")
     home = Path(os.environ.get("DSH_HOME", Path.home() / ".dsh"))
     require(home.is_absolute(), "access")
     packages = home / "packages"
@@ -155,7 +174,11 @@ def add_bridge(cli, files):
                 data = base64.b64decode(raw)
                 info.size = len(data)
                 archive.addfile(info, io.BytesIO(data))
-    run(cli, "plugin", "--profile", "web", "add", out.name, error="bridge")
+    try:
+        run(cli, "plugin", "--profile", "web", "add", out.name, error="bridge")
+    except SystemExit:
+        Path(out.name).unlink(missing_ok=True)
+        raise
     for old in packages.glob("dsh-multi-server-*.tgz"):
         if old != Path(out.name):
             old.unlink(missing_ok=True)
@@ -181,7 +204,6 @@ def install(task):
         add_bridge_and_restart(task["files"])
     elif task.get("deployment") == "oneclick":
         if task["kind"] == "startDsh":
-            require(ONECLICK.read_text().startswith("# Managed by dsh-oneclick\n"), "conflict")
             run("systemctl", "start", "dsh-web", error="service")
         elif task["kind"] == "updateBridge" and ROOT:
             # The running service keeps the old build until it restarts.

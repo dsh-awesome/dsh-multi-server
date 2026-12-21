@@ -151,12 +151,13 @@ export async function createManager(ctx: HostContext) {
     inspect: (id: string, options?: InspectOptions) => get(id).inspect(options),
     manage: (id: string, intent: Maintenance, elevation?: Elevation) => get(id).manage(intent, elevation),
     dshConfig: (id: string, elevation?: Elevation) => get(id).dshConfig(elevation),
-    remote: <C extends RemoteCommand>(id: string, command: C, data?: AsyncIterable<Uint8Array>) =>
+    remote: <C extends RemoteCommand>(id: string, command: C, data?: AsyncIterable<Uint8Array>, signal?: AbortSignal) =>
       get(id).remote(
         command.action === 'send'
           ? { ...command, note: settings.current.servers.find((server) => server.id === id)?.note }
           : command,
         data,
+        signal,
       ),
     readFile: (id: string, file: string, signal: AbortSignal, elevation?: Elevation) =>
       get(id).readFile(file, signal, elevation),

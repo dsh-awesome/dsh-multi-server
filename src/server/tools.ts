@@ -67,6 +67,14 @@ async function list(manager: Manager) {
   );
 }
 
+function fullAccess(ctx: ToolContext, exec: Execution) {
+  const session = exec.agent?.session;
+  if (!session) return false;
+  const presets = ctx.get?.('permissionPresets');
+  if (presets) return presets.current(session) === 'danger-full-access';
+  return ctx.get?.('sandboxPolicy')?.resolve({ session }).mode === 'danger-full-access';
+}
+
 export function registerTools(ctx: ToolContext, manager: Manager) {
   const tasks = createTasks(manager);
   // DSH passes the same execution from policy through approval to dispatch.
@@ -83,7 +91,7 @@ export function registerTools(ctx: ToolContext, manager: Manager) {
     }
     if (name === 'multi_server_task' && action === 'result') {
       check(server === undefined && typeof taskId === 'string' && taskId.trim());
-      return { run: () => tasks.result(owner, taskId) };
+      return { run: (signal) => tasks.result(owner, taskId, signal) };
     }
     check(typeof server === 'string' && server.trim());
     const target = manager.list().servers.find((item) => item.id === server);
@@ -96,24 +104,36 @@ export function registerTools(ctx: ToolContext, manager: Manager) {
           en: `Run this command on ${address} via SSH?\n${command}`,
           zh: `通过 SSH 在 ${address} 上执行以下命令？\n${command}`,
         },
-        run: (signal) => manager.exec(server, command, signal),
+        run: async (signal) => {
+          const result = await manager.exec(server, command, signal);
+          const truncated =
+            result.truncated || result.stdout.length > messageLimit || result.stderr.length > messageLimit;
+          return {
+            ...result,
+            stdout: result.stdout.slice(0, messageLimit),
+            stderr: result.stderr.slice(0, messageLimit),
+            truncated,
+          };
+        },
       };
     }
     if (name === 'multi_server_workspace') {
       const change = workspaceOperation(args);
-      if (change.action === 'list') return { run: () => manager.remote(server, { action: 'workspaceList' }) };
-      const run = () => manager.remote(server, { action: 'workspaceChange', change });
-      if (change.action === 'rename' || change.action === 'move') return { run };
-      const items = change.action === 'create' ? [] : await manager.remote(server, { action: 'workspaceList' });
+      if (change.action === 'list')
+        return { run: (signal) => manager.remote(server, { action: 'workspaceList' }, undefined, signal) };
+      const run = (signal: AbortSignal) =>
+        manager.remote(server, { action: 'workspaceChange', change }, undefined, signal);
+      if (change.action !== 'archive_all_sessions') return { run };
+      const items = await manager.remote(server, { action: 'workspaceList' }, undefined, exec.signal);
       return { prompt: workspacePrompt(address, change, items), run };
     }
     check(action === 'dispatch' && validWorkspaceId(workspace));
     check(typeof prompt === 'string' && prompt.trim());
     check(prompt.length <= messageLimit, 'limit');
-    const items = await manager.remote(server, { action: 'workspaceList' });
+    const items = await manager.remote(server, { action: 'workspaceList' }, undefined, exec.signal);
     return {
       prompt: workspacePrompt(address, { action: 'dispatch', workspace }, items),
-      run: () => tasks.dispatch(owner, server, workspace, prompt),
+      run: (signal) => tasks.dispatch(owner, server, workspace, prompt, signal),
     };
   }
 
@@ -128,7 +148,7 @@ export function registerTools(ctx: ToolContext, manager: Manager) {
         const plan = await prepare(name, exec);
         exec.signal.throwIfAborted();
         plans.set(exec, plan);
-        if (!plan.prompt) return prior;
+        if (!plan.prompt || fullAccess(ctx, exec)) return prior;
         return { kind: 'ask', reason: `Confirm ${name} operation`, displayReason: plan.prompt };
       } catch (error) {
         exec.signal.throwIfAborted();
@@ -169,7 +189,7 @@ export function registerTools(ctx: ToolContext, manager: Manager) {
           return JSON.stringify(await plan.run(exec.signal));
         } catch (error) {
           exec.signal.throwIfAborted();
-          return JSON.stringify({ error: errorCode(error) });
+          throw new Error(errorCode(error));
         }
       },
     });

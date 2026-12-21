@@ -9,13 +9,13 @@ import { Source } from './Source';
 interface Props {
   title: string;
   description?: string;
-  // The server the dialog acts on.
   server?: string;
   confirmLabel: string;
   pending: boolean;
   disabled?: boolean;
   danger?: boolean;
   error?: ErrorCode;
+  errorDetail?: string;
   onConfirm(): void;
   onCancel(): void;
   className?: string;
@@ -31,6 +31,7 @@ export function ActionDialog({
   disabled,
   danger,
   error,
+  errorDetail,
   onConfirm,
   onCancel,
   className = 'dialog-form',
@@ -79,7 +80,11 @@ export function ActionDialog({
         >
           {server && <Source address={server} />}
           {children}
-          {error && <Notice>{text.errors[error]}</Notice>}
+          {error && (
+            <Notice>
+              {errorDetail ? text.common.errorDetail(text.errors[error], errorDetail) : text.errors[error]}
+            </Notice>
+          )}
         </form>
       )}
     </Modal>

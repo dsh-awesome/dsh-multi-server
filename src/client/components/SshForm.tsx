@@ -47,7 +47,6 @@ export function SshForm({ onConnect, onCancel }: Props) {
     clearError();
     setPassword('');
     setSelection('reading');
-    // The server checks the key when connecting.
     setSelection({ name: file.name, value: await file.text().catch(() => '') });
   }
 

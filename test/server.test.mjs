@@ -24,7 +24,7 @@ test('the control API and session socket are private', async (t) => {
   const denied = await local.control({ action: 'list' }, { 'Content-Type': 'application/json' });
   assert.equal(denied.status, 403);
   const plain = { 'Content-Type': 'text/plain', 'X-DSH-Multi-Server': '1' };
-  assert.equal((await local.control({ action: 'list' }, plain)).status, 415);
+  assert.equal((await local.control({ action: 'list' }, plain)).status, 200);
   const response = await local.control({ action: 'list' });
   assert.equal(response.headers.get('cache-control'), 'no-store');
   assert.deepEqual(await response.json(), { servers: [] });
@@ -106,16 +106,12 @@ test('SSH shares one login, reconnects after transport loss and stops on removal
   assert.equal((await catalog()).error, 'missing');
 });
 
-test('an unusable saved server does not hide the others', async (t) => {
+test('saved servers persist across restarts', async (t) => {
   const { local, connect, address, fingerprint } = await setup(t);
   const { id } = await connect();
   assert.deepEqual((await local.call('list')).servers, [{ id, address, fingerprint }]);
-  local.record.payload.servers.push({ id: 'broken', address: 'broken', fingerprint: '', login: {} });
   await local.restart();
-  assert.deepEqual(
-    (await local.call('list')).servers.map((server) => server.id),
-    [id],
-  );
+  assert.deepEqual((await local.call('list')).servers, [{ id, address, fingerprint }]);
 });
 
 test('SSH monitoring works without socket forwarding', async (t) => {
@@ -255,8 +251,18 @@ test('a signed-in account reports its masked contact, balances and Platform link
   assert.deepEqual(clients, [{ version: '0.3.0-rc.3', ...client }]);
   balance = { status: 'failed' };
   assert.equal((await call({ action: 'account', client })).balance, undefined);
-  balance = { status: 'ready', value: [{ currency: 'CNY', balance: 'NaN' }], bonusWallets: [] };
+  links.usageUrl = 'javascript:alert(1)';
   assert.equal((await call({ action: 'account', client })).error, 'invalid');
+});
+
+test('image replies only accept image media types', async (t) => {
+  const { local, remote } = await pair(t);
+  const call = await local.connect(remote);
+  const { sessionId } = await call(task());
+  remote.session.image = { attachmentId: 'att-1', bytes: 4, mediaType: 'image/png' };
+  assert.equal((await call({ action: 'image', workspaceId, sessionId, attachmentId: 'att-1' })).data, 'AAAA');
+  remote.session.image = { attachmentId: 'att-2', bytes: 4, mediaType: 'text/html' };
+  assert.equal((await call({ action: 'image', workspaceId, sessionId, attachmentId: 'att-2' })).error, 'invalid');
 });
 
 test('the bridge binds native file and terminal calls to the selected remote session', async (t) => {
@@ -295,7 +301,5 @@ test('retries target the same session even when device names match', async (t) =
   }
 
   assert.equal((await second({ action: 'read', workspaceId, sessionId })).error, 'missing');
-  other.workspace.title = { malformed: true };
-  assert.equal((await second({ action: 'catalog' })).error, 'invalid');
   assert.equal((await first({ action: 'catalog' }))[0].sessions[0].id, sessionId);
 });

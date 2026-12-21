@@ -3,11 +3,10 @@ import { deflateSync } from 'node:zlib';
 import type { Client } from 'ssh2';
 import {
   isErrorCode,
-  validRevision,
   validSettings,
   validVersion,
-  type DshConfig,
   type Elevation,
+  type InstallOptions,
   type SetupIntent,
   type Snapshot,
 } from '../../shared';
@@ -51,6 +50,18 @@ async function worker(client: Client, task: object, elevated: boolean, signal: A
   check(result.exitCode !== 127, 'unsupported');
   const reply = result.stdout.trim();
   if (isErrorCode(reply)) throw new ServerError(reply);
+  if (result.exitCode !== 0 && reply.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(reply) as { error?: unknown; detail?: unknown };
+      if (isErrorCode(parsed.error)) {
+        const detail =
+          typeof parsed.detail === 'string' && parsed.detail.trim() ? parsed.detail.trim().slice(0, 300) : undefined;
+        throw new ServerError(parsed.error, detail);
+      }
+    } catch (error) {
+      if (error instanceof ServerError) throw error;
+    }
+  }
   if (
     elevated &&
     !elevation &&
@@ -65,9 +76,9 @@ async function worker(client: Client, task: object, elevated: boolean, signal: A
 export async function readConfig(client: Client, signal: AbortSignal, elevation?: Elevation) {
   const { reply, authenticated } = await worker(client, { kind: 'dshConfig' }, true, signal, elevation);
   try {
-    const { user, domain, https, version, revision } = JSON.parse(reply);
-    check(validSettings({ user, domain, https }) && validVersion(version) && validRevision(revision));
-    const config: DshConfig = { user, domain, https, version, revision };
+    const { user, domain, https, version } = JSON.parse(reply);
+    check(validSettings({ user, domain, https }) && validVersion(version));
+    const config: InstallOptions = { user, domain, https, version };
     return { config, authenticated };
   } catch {
     throw new ServerError('configRead');
@@ -92,8 +103,7 @@ export async function install(
   check(elevated || elevation === undefined);
   if (kind === 'installDsh' || kind === 'configureDsh') {
     const { user, domain, https, version } = intent.options;
-    const revision = kind === 'configureDsh' ? intent.revision : undefined;
-    Object.assign(task, { options: { user, domain, https, version }, revision });
+    Object.assign(task, { options: { user, domain, https, version } });
   }
   const { reply, authenticated } = await worker(client, task, elevated, signal, elevation);
   check(reply === 'ok', 'operation');

@@ -6,7 +6,6 @@ import type { ClientContext } from '../context';
 import { text } from '../locale';
 import { errorCode, request } from './request';
 
-// The host's Models settings run a second time against a server's DSH. Only the remote calls they make change.
 // Endpoint arguments follow DSH's generated clients.
 const methods: Record<string, Record<string, string[]>> = {
   settings: { describe: [], mutate: ['ns', 'ops', 'expectedRevision'] },
@@ -39,7 +38,6 @@ export function bindModels(ctx: ClientContext) {
   host = ctx;
 }
 
-// The settings document, as the host's own Settings keep it, read from the server.
 function mirror(call: (endpoint: string, args: object) => Promise<RpcReply>) {
   type View = { namespaces: { ns: string }[]; writable: boolean; hasDocument: boolean };
   let snapshot: { status: 'idle' | 'loading' | 'ready'; view?: View; error: string | null } = {
@@ -113,7 +111,7 @@ const usable = {
   credential: undefined,
 };
 
-// The section's view of its state. The account card above the section stands for the host's account row.
+// The account card above the section stands for the host's account row.
 function listed<T extends Snapshot>(source: Observable<T>): Observable<T> {
   const views = new WeakMap<object, T>();
   return {
@@ -135,7 +133,6 @@ function listed<T extends Snapshot>(source: Observable<T>): Observable<T> {
 export function createModels(id: string): ModelsSection {
   const ctx = host!;
   const listeners = new Map<string, Set<() => void>>();
-  // Closing the dialog drops the calls still in flight.
   const closed = new AbortController();
   const disposers: (() => unknown)[] = [() => closed.abort()];
   const emit = (event: string) => listeners.get(event)?.forEach((listener) => listener());

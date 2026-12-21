@@ -41,7 +41,8 @@ export const inject = [
 ];
 
 export function apply(ctx: ClientContext) {
-  bindLocale(ctx.locale);
+  if (ctx.effect) ctx.effect(() => bindLocale(ctx.locale));
+  else bindLocale(ctx.locale);
   bindModels(ctx);
   const navigation = createNavigation(ctx);
   wrapSlot<RightbarProps>(ctx, 'rightbar', (Native) => (props) => (

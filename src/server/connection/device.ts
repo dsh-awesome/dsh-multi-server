@@ -12,7 +12,6 @@ import {
   share,
   signingIn,
   validChange,
-  validRevision,
   validSettings,
   type BridgeCall,
   type Elevation,
@@ -32,8 +31,27 @@ import { asRoot, fileReader, relay, RelayUnavailable } from './elevation';
 import { install, readConfig } from './install';
 import { monitorCommand, parseSample, type Counters } from './monitor';
 import { call, identify } from './remote';
-import { dial, execute, tunnel } from './ssh';
+import { abortReason, dial, execute, tunnel } from './ssh';
 import { forwardStream } from './streams';
+
+function wait<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(abortReason(signal));
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(abortReason(signal));
+    signal.addEventListener('abort', abort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', abort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', abort);
+        reject(error);
+      },
+    );
+  });
+}
 
 export class Device {
   private readonly lifetime = new AbortController();
@@ -121,12 +139,18 @@ export class Device {
     this.last = undefined;
   }
 
-  private async use<T>(work: (client: Client) => Promise<T>) {
+  private async use<T>(work: (client: Client) => Promise<T>, signal?: AbortSignal) {
     this.lifetime.signal.throwIfAborted();
-    const client = await (this.connection ??= this.open().catch((error) => {
-      this.reset();
-      throw error;
-    }));
+    if (signal?.aborted) throw abortReason(signal);
+    const client = await wait(
+      (this.connection ??= this.open().catch((error) => {
+        this.reset();
+        throw error;
+      })),
+      signal,
+    );
+    this.lifetime.signal.throwIfAborted();
+    if (signal?.aborted) throw abortReason(signal);
     return work(client);
   }
 
@@ -174,7 +198,7 @@ export class Device {
     }
   }
 
-  // Start only after the server has been verified and saved. Readers share the same SSH request.
+  // Start only after the server has been verified and saved.
   monitor() {
     void this.snapshot(true).catch(() => {
       // inspect() reports the failure until the next successful poll.
@@ -225,7 +249,6 @@ export class Device {
     return this.checking;
   }
 
-  // Operations act on what the server reports now, including plugin support.
   private verified() {
     this.identified = 0;
     return this.snapshot(true);
@@ -259,7 +282,6 @@ export class Device {
     if (plugin) check(validChange(intent));
     else if (intent.kind === 'installDsh' || intent.kind === 'configureDsh') {
       check(validSettings(intent.options));
-      if (intent.kind === 'configureDsh') check(validRevision(intent.revision));
       const { version } = intent.options;
       if (version !== undefined || intent.kind === 'installDsh') check(version && dshVersions.includes(version));
     }
@@ -269,7 +291,6 @@ export class Device {
     else if (intent.kind === 'configureDsh') check(canConfigure(snapshot), 'configRead');
     else {
       check(intent.kind && intent.kind === setupFor(snapshot));
-      if (intent.kind === 'grantAccess') check(snapshot.runAs === intent.user, 'access');
     }
 
     const job: Job = { kind: intent.kind, state: 'running', started: Date.now() };
@@ -287,7 +308,8 @@ export class Device {
       },
       (error) => {
         this.finished = Date.now();
-        this.job = { ...job, state: 'failed', error: errorCode(error) };
+        const detail = error instanceof ServerError ? error.detail : undefined;
+        this.job = { ...job, state: 'failed', error: errorCode(error), ...(detail ? { detail } : {}) };
       },
     );
     return job;
@@ -334,8 +356,10 @@ export class Device {
     throw new ServerError('service');
   }
 
-  private async target() {
-    if (!this.endpoint) await this.inspect();
+  private async target(signal?: AbortSignal) {
+    if (signal?.aborted) throw abortReason(signal);
+    if (!this.endpoint) await wait(this.inspect(), signal);
+    if (signal?.aborted) throw abortReason(signal);
     const endpoint = this.endpoint;
     check(endpoint, 'offline');
     return endpoint;
@@ -346,23 +370,30 @@ export class Device {
     return this.use((client) => forwardStream(client, endpoint, command, socket));
   }
 
-  async remote<C extends RemoteCommand>(command: C, data?: AsyncIterable<Uint8Array>) {
-    const endpoint = await this.target();
-    if (command.action !== 'account') return this.use((client) => call(client, endpoint, command, data));
+  async remote<C extends RemoteCommand>(command: C, data?: AsyncIterable<Uint8Array>, signal?: AbortSignal) {
+    const stop = signal ? AbortSignal.any([signal, this.lifetime.signal]) : this.lifetime.signal;
+    const endpoint = await this.target(stop);
+    if (command.action !== 'account') return this.use((client) => call(client, endpoint, command, data, stop), stop);
     return this.use(async (client) => {
       let next: RemoteCommand = command;
       // The browser returns to a loopback origin, which reaches the remote DSH through this tunnel.
       if ('change' in command && command.change === 'signIn') {
-        const { callback } = await call(client, endpoint, { action: 'account' });
+        const { callback } = await call(client, endpoint, { action: 'account' }, undefined, stop);
         check(callback, 'signIn');
         this.closeCallback();
         this.callback = await tunnel(client, callback);
         next = { ...command, origin: 'http://127.0.0.1:' + (this.callback.address() as AddressInfo).port };
       }
-      const account = await call(client, endpoint, next as Extract<RemoteCommand, { action: 'account' }>);
+      const account = await call(
+        client,
+        endpoint,
+        next as Extract<RemoteCommand, { action: 'account' }>,
+        undefined,
+        stop,
+      );
       if (!signingIn(account)) this.closeCallback();
       return account as RemoteReply[C['action']];
-    });
+    }, stop);
   }
 
   private closeCallback() {
@@ -375,7 +406,7 @@ export class Device {
     const stop = AbortSignal.any([signal, this.lifetime.signal, AbortSignal.timeout(25000)]);
     const input = fileReader(file);
     const result = await this.authorized(saved, () =>
-      this.use((client) => asRoot(client, stop, input, elevation ?? saved?.elevation)),
+      this.use((client) => asRoot(client, stop, input, elevation ?? saved?.elevation), stop),
     );
     check(!result.truncated && result.exitCode !== 2, 'limit');
     check(result.exitCode === 0, 'operation');
@@ -384,12 +415,12 @@ export class Device {
 
   exec(command: string, signal: AbortSignal, input?: string) {
     const stop = AbortSignal.any([signal, this.lifetime.signal, AbortSignal.timeout(600000)]);
-    return this.use((client) => execute(client, command, stop, input));
+    return this.use((client) => execute(client, command, stop, input), stop);
   }
 
   close() {
     clearTimeout(this.timer);
-    this.lifetime.abort();
+    this.lifetime.abort(new ServerError('sshOffline'));
     this.accessLifetime.abort();
     this.history = [];
     this.reset();

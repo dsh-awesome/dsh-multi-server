@@ -55,7 +55,6 @@ function uploads(ctx: ClientContext, id: string, actions: Actions) {
     addFiles(files, directories) {
       // A Desktop path mention is meaningless on the SSH host. Always stage the selected bytes.
       if (directories?.size) return text.session.folders;
-      // Same outcomes as the host's own bar.
       try {
         const items = drafts.createDrafts(id, files, true);
         if (

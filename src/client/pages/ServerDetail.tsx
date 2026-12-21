@@ -31,12 +31,11 @@ export function ServerDetail({ server, onBack, reload }: Props) {
   const [, rerender] = React.useReducer((n: number) => n + 1, 0);
   const { id } = server;
   const address = shortAddress(server.address);
-  const { data, error, refresh, accept } = useSnapshot(id, true);
+  const { data, error, refresh, accept, fail } = useSnapshot(id, true);
   const root = useMaintenance(id, onStarted);
   const action = useAction();
   const retry = useAction();
   const [pluginsOpen, setPluginsOpen] = React.useState(false);
-  // The plugin section mounts closed whenever plugin support comes back.
   if (pluginsOpen && data && !data.plugins) setPluginsOpen(false);
   const facts = data
     ? [
@@ -52,7 +51,7 @@ export function ServerDetail({ server, onBack, reload }: Props) {
   }
 
   async function reconnect() {
-    const snapshot = await retry.run<Snapshot>({ action: 'inspect', id, history: true, retry: true });
+    const snapshot = await retry.run<Snapshot>({ action: 'inspect', id, history: true, retry: true }, fail);
     if (snapshot) accept(snapshot);
   }
 
@@ -64,12 +63,11 @@ export function ServerDetail({ server, onBack, reload }: Props) {
 
   function notice() {
     if (error) {
-      const failure = retry.error ?? error;
-      const label = failure.startsWith('ssh') ? text.ssh.reconnect : text.common.retry;
+      const label = error.startsWith('ssh') ? text.ssh.reconnect : text.common.retry;
       return (
         <Callout
           state="alert"
-          message={text.errors[failure]}
+          message={text.errors[error]}
           retryLabel={label}
           pending={retry.pending}
           onRetry={reconnect}
@@ -106,7 +104,8 @@ export function ServerDetail({ server, onBack, reload }: Props) {
       if (job.state === 'applied') {
         return <Callout state="done" message={text.actions[job.kind].applied} onDismiss={dismiss} />;
       }
-      const message = job.state === 'failed' ? text.errors[job.error ?? 'operation'] : text.job[job.state];
+      const summary = job.state === 'failed' ? text.errors[job.error ?? 'operation'] : text.job[job.state];
+      const message = job.state === 'failed' && job.detail ? text.common.errorDetail(summary, job.detail) : summary;
       return <Callout state="alert" message={message} onDismiss={dismiss} />;
     }
     if (data.plugins === false) return <Callout state="alert" message={text.errors.unavailable} />;

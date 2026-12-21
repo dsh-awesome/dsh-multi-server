@@ -13,10 +13,6 @@
   --multi-server-tone: var(--dsw-alias-state-error-primary);
 }
 
-/*
- * The shell of the host's main pages (Plugins, Automation tasks): a scroll pane whose 9px rail sits at the pane
- * edge, around a centred 960px column. The header row starts at the window's top edge and carries the top inset.
- */
 .dsh-multi-server.page {
   box-sizing: border-box;
   height: 100%;
@@ -49,7 +45,6 @@
   padding-top: 28px;
 }
 
-/* The macOS window strip sits over the top of the main panel. */
 html[data-platform='darwin'] .dsh-multi-server .page-head {
   padding-top: calc(28px + var(--dsh-frame-top-clearance, 0px));
 }
@@ -102,12 +97,10 @@ html[data-platform='darwin'] .dsh-multi-server .page-head {
   gap: 8px;
 }
 
-/* A two-line title keeps the back control and the actions level with its first line. */
 .dsh-multi-server header.row {
   align-items: flex-start;
 }
 
-/* Icon-only buttons: the server detail page's back control and the plugin list tools. */
 .dsh-multi-server .back,
 .dsh-multi-server .tool-button {
   width: 28px;
@@ -152,7 +145,6 @@ html[data-platform='darwin'] .dsh-multi-server .page-head {
   white-space: nowrap;
 }
 
-/* Match the host's plugin notice, including the optional retry action. */
 .dsh-multi-server .callout {
   display: flex;
   flex-wrap: wrap;
@@ -194,12 +186,10 @@ html[data-platform='darwin'] .dsh-multi-server .page-head {
   white-space: nowrap;
 }
 
-/* With a retry button, the close button sits right after it. */
 .dsh-multi-server .callout button + .tool-button {
   margin-left: 0;
 }
 
-/* The host's destructive confirm: a primary button filled with the error colour. */
 .dsh-multi-server-danger {
   --dsw-alias-button-primary-fill: var(--dsw-alias-state-error-primary);
   --dsw-alias-button-primary-hover: var(--dsw-alias-state-error-primary);
@@ -240,7 +230,6 @@ html[data-platform='darwin'] .dsh-multi-server .page-head {
   white-space: nowrap;
 }
 
-/* Provider cards follow the host's Models settings. */
 .dsh-multi-server.providers {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -277,7 +266,6 @@ html[data-platform='darwin'] .dsh-multi-server .page-head {
   min-height: 28px;
 }
 
-/* The name and status wrap together, so the button stays on the right. */
 .dsh-multi-server .provider-identity {
   display: inline-flex;
   flex-wrap: wrap;
@@ -377,10 +365,6 @@ html[data-platform='darwin'] .dsh-multi-server .page-head {
   transform: translateY(-50%);
 }
 
-/*
- * Host list rows have no border, only a hover fill on a large radius. The fill reaches 8px past
- * the content on both sides, so the row's content stays in line with the headings and cards.
- */
 .dsh-multi-server .item.server {
   box-sizing: border-box;
   display: grid;
@@ -496,10 +480,6 @@ html[data-platform='darwin'] .dsh-multi-server .page-head {
   }
 }
 
-/*
- * Bordered cards are the status panel's layout, not the host's. Cards in a row share its height;
- * each pins its last block to the bottom so the charts line up.
- */
 .dsh-multi-server .card {
   box-sizing: border-box;
   display: flex;
@@ -537,7 +517,6 @@ html[data-platform='darwin'] .dsh-multi-server .page-head {
   white-space: nowrap;
 }
 
-/* The headline figure sits close under the title, in the network card too. */
 .dsh-multi-server .card > .value,
 .dsh-multi-server .card > .flows {
   margin-top: -8px;
@@ -554,7 +533,6 @@ html[data-platform='darwin'] .dsh-multi-server .page-head {
   font: var(--dsw-font-s-strong-14);
 }
 
-/* The host leaves the ring colour unset by default, so it needs the same fallback the host uses. */
 .dsh-multi-server summary:focus-visible,
 .dsh-multi-server .plugin-status:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
@@ -598,7 +576,6 @@ html[data-platform='darwin'] .dsh-multi-server .page-head {
   height: 8px;
 }
 
-/* Two rows as tall together as the disk card's figure and bar, so the pair of cards ends level. */
 .dsh-multi-server .flows {
   display: grid;
   /* Wide enough for most rates, so the charts keep their width as the digits change. */

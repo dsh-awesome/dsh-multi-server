@@ -65,7 +65,6 @@ export async function apply(ctx: HostContext) {
   registerTools(ctx, manager);
   if (ctx.webServer) registerStreams(ctx, manager);
   function route(upload: boolean) {
-    const type = upload ? 'application/octet-stream' : 'application/json';
     ctx.connection.fetch.register({
       path: upload ? uploadPath : apiPath,
       methods: ['POST'],
@@ -73,8 +72,6 @@ export async function apply(ctx: HostContext) {
       async fetch(request) {
         const headers = { 'Cache-Control': 'no-store' };
         if (request.headers.get('x-dsh-multi-server') !== '1') return new Response(null, { status: 403 });
-        if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== type)
-          return new Response(null, { status: 415 });
         try {
           if (upload) {
             check(request.body);
@@ -102,7 +99,8 @@ export async function apply(ctx: HostContext) {
           return Response.json(value, { headers });
         } catch (error) {
           const code = error instanceof SyntaxError ? 'invalid' : errorCode(error);
-          return Response.json({ error: code }, { status: 400, headers });
+          const detail = error instanceof ServerError ? error.detail : undefined;
+          return Response.json(detail ? { error: code, detail } : { error: code }, { status: 400, headers });
         }
       },
     });

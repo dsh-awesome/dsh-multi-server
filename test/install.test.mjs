@@ -40,7 +40,14 @@ def refused(code, operation):
         try:
             operation()
         except SystemExit as exc:
-            assert exc.code == 1 and output.getvalue().strip() == code, output.getvalue()
+            raw = output.getvalue().strip()
+            assert exc.code == 1, raw
+            if raw.startswith("{"):
+                parsed = json.loads(raw)
+                assert parsed["error"] == code, raw
+                return parsed.get("detail")
+            assert raw == code, raw
+            return None
         else:
             raise AssertionError("expected rejection")
 
@@ -100,20 +107,29 @@ with patch.object(os,"fork",return_value=101), patch.object(os,"waitpid",return_
     assert calls[4][3:] == ("--silent","--user","root","--domain","dsh.example.org","--http","--version","0.3.0-rc.2")
 `));
 
-test('no bridge install or service start after privilege, conflict or oneclick failure', () =>
+test('no bridge install or service start after privilege or oneclick failure, and oneclick stderr is captured safely', () =>
   check(String.raw`
 refused("sudo",lambda: main(fresh))
 ROOT = True
-ONECLICK.write_text("existing")
-refused("conflict",lambda: main(fresh))
-assert ONECLICK.read_text() == "existing"
-ONECLICK.unlink()
-with patch.object(subprocess, "run",return_value=Mock(returncode=1)) as command:
-    refused("oneclick",lambda: main(fresh))
+with patch.object(subprocess, "run", return_value=Mock(returncode=1, stderr=b"")) as command:
+    assert refused("oneclick", lambda: main(fresh)) is None
     assert command.call_count == 1
     assert command.call_args.kwargs["input"] == fixture
     assert command.call_args.kwargs["stdout"] == subprocess.DEVNULL
-    assert command.call_args.kwargs["stderr"] == subprocess.DEVNULL
+    assert command.call_args.kwargs["stderr"] == subprocess.PIPE
+secret_stderr = (
+    b"\x1b[31m\xe6\x93\x8d\xe4\xbd\x9c\xe5\xa4\xb1\xe8\xb4\xa5\x1b[0m\n"
+    b"login https://dsh.example.org/?token=topsecret123&x=1 Authorization: Bearer bearersecret password=pwsecret\n"
+    b"\xe6\x93\x8d\xe4\xbd\x9c\xe6\x9c\xaa\xe5\xae\x8c\xe6\x88\x90\xe3\x80\x82\xe7\xab\xaf\xe5\x8f\xa3 3080 \xe5\xb7\xb2\xe8\xa2\xab\xe5\x8d\xa0\xe7\x94\xa8\xe3\x80\x82\n"
+)
+with patch.object(subprocess, "run", return_value=Mock(returncode=1, stderr=secret_stderr)):
+    detail = refused("oneclick", lambda: main(fresh))
+    assert "端口 3080 已被占用" in detail
+    assert "topsecret123" not in detail and "bearersecret" not in detail and "pwsecret" not in detail
+    assert "\x1b" not in detail
+with patch.object(subprocess, "run", return_value=Mock(returncode=1, stderr=("a" * 500).encode())):
+    detail = refused("oneclick", lambda: main(fresh))
+    assert len(detail) == 300
 `));
 
 test('the fresh bridge installer targets the Web profile and drops privileges before writing a package', () =>
@@ -147,12 +163,9 @@ with patch.object(os, "fork", return_value=0), patch.object(os,"geteuid",return_
 
 test('existing Web and oneclick profiles use their own CLI without overwriting service configuration', () =>
   check(String.raw`
-run = Mock(return_value="0.2.1")
+run = Mock()
 shutil.which = lambda name: "/bin/" + name
 task = {"kind":"installBridge", "deployment":"cli", "files":files}
-refused("incompatible", lambda: main(task))
-assert not (HOME / ".dsh/packages").exists()
-run.return_value = "0.3.0-rc.2"
 main(task)
 main(task)
 assert run.call_args.args[:5] == ("/bin/dsh", "plugin", "--profile", "web", "add")
@@ -190,26 +203,30 @@ with patch.object(os, "geteuid", return_value=92), patch.object(pwd, "getpwnam",
     main(task)
 assert calls[-1][:5] == (cli, "plugin", "--profile", "web", "add")
 assert ("systemctl", "restart", "dsh-web") not in calls
+ONECLICK.unlink()
+calls.clear()
+main({"kind": "startDsh", "deployment": "oneclick"})
+assert calls == [("systemctl", "start", "dsh-web")]
 `));
 
-test('a dsh command that cannot report its version is unsupported rather than incompatible', () =>
+test('bridge installation relies on host plugin add for compatibility checks without leaking pnpm output', () =>
   check(String.raw`
 shutil.which = lambda name: "/bin/" + name
 task = {"kind":"installBridge", "deployment":"cli", "files":files}
-with patch.object(subprocess, "run", return_value=Mock(returncode=127, stdout=b"")) as command:
-    refused("unsupported", lambda: main(task))
-assert command.call_args.args[0] == ("/bin/dsh", "--version")
-with patch.object(subprocess, "run", side_effect=FileNotFoundError):
-    refused("unsupported", lambda: main(task))
-assert not (HOME / ".dsh/packages").exists()
+with patch.object(subprocess, "run", return_value=Mock(returncode=1, stderr=b"Error: incompatible-version (engines.dsh)", stdout=b"")) as command:
+    assert refused("incompatible", lambda: main(task)) is None
+assert command.call_args.args[0][:5] == ("/bin/dsh", "plugin", "--profile", "web", "add")
+assert list((HOME / ".dsh/packages").glob("*.tgz")) == []
+with patch.object(subprocess, "run", return_value=Mock(returncode=1, stderr=b"pnpm ERR_PNPM_PRIVATE /secret/path", stdout=b"")):
+    assert refused("bridge", lambda: main(task)) is None
+assert list((HOME / ".dsh/packages").glob("*.tgz")) == []
 `));
 
-test('oneclick edits pass a revision and never install a package or restart separately', () =>
+test('oneclick edits configure without --if-match and never install a package or restart separately', () =>
   check(String.raw`
 ROOT = True
 read = {"kind":"dshConfig"}
-revision = "a" * 64
-change = dict(read,kind="configureDsh",revision=revision,options=dict(user="dsh-web",domain="",https=False))
+change = dict(read,kind="configureDsh",options=dict(user="dsh-web",domain="",https=False))
 refused("configRead",lambda: main(read))
 ONECLICK.write_text("# Managed by dsh-oneclick\nUser=dsh-web\n")
 DSHCTL = HOME / "dshctl"
@@ -218,15 +235,15 @@ DSHCTL.chmod(0o755)
 real_stat = Path.stat
 Path.stat = lambda p, *a, **kw: Mock(st_uid=0, st_mode=0o100755) if p == DSHCTL else real_stat(p, *a, **kw)
 calls = []
-saved = dict(options,revision=revision)
+saved = dict(options)
 def command(args, **kw):
     assert args[0] == DSHCTL
     calls.append(args[1:])
     if args[1:] == ("--show-config",):
         assert kw["stdout"] == subprocess.PIPE
-        return Mock(returncode=0,stdout=json.dumps(saved).encode())
-    assert args[1:] == ("--silent","--user","dsh-web","--local","--configure","--if-match",revision)
-    return Mock(returncode=0)
+        return Mock(returncode=0,stdout=json.dumps(saved).encode(),stderr=b"")
+    assert args[1:] == ("--silent","--user","dsh-web","--local","--configure")
+    return Mock(returncode=0,stderr=b"")
 with patch.object(subprocess, "run", side_effect=command):
     out = io.StringIO()
     with redirect_stdout(out):
@@ -235,8 +252,9 @@ with patch.object(subprocess, "run", side_effect=command):
     main(change)
     assert len(calls) == 2
     assert urllib.request.urlopen.call_count == 0
-with patch.object(subprocess,"run",return_value=Mock(returncode=3)) as run_cli:
-    refused("staleConfig",lambda: main(change))
+with patch.object(subprocess,"run",return_value=Mock(returncode=1,stderr="操作未完成。端口 80 已被占用。\n".encode())) as run_cli:
+    detail = refused("configSave",lambda: main(change))
+    assert "端口 80 已被占用" in detail
     assert run_cli.call_count == 1
 `));
 
@@ -249,14 +267,13 @@ DSHCTL.write_text("#!/usr/bin/python3 -I\n")
 DSHCTL.chmod(0o755)
 real_stat = Path.stat
 Path.stat = lambda p, *a, **kw: Mock(st_uid=0, st_mode=0o100755) if p == DSHCTL else real_stat(p, *a, **kw)
-revision = "b" * 64
-change = dict(kind="configureDsh",revision=revision,options=dict(user="dsh-web",domain=options["domain"],https=False))
+change = dict(kind="configureDsh",options=dict(user="dsh-web",domain=options["domain"],https=False))
 def run(*args, **kwargs):
-    assert args == (DSHCTL,"--silent","--user","dsh-web","--domain",options["domain"],"--http","--configure","--if-match",revision)
+    assert args == (DSHCTL,"--silent","--user","dsh-web","--domain",options["domain"],"--http","--configure")
 main(change)
 `));
 
-test('only verified bytes reach Bash, with no download URL or script supplied by the caller', () =>
+test('only verified bytes reach Bash, allowing redirects that pass sha256 verification', () =>
   check(String.raw`
 ROOT = True
 fresh.update(oneclick="ignored",url="https://example.org",sha256="ignored")
@@ -266,7 +283,7 @@ with patch.object(subprocess, "run") as command:
     urllib.request.urlopen.side_effect = http.client.IncompleteRead(b"truncated")
     refused("oneclickDownload", lambda: main(fresh))
     urllib.request.urlopen.side_effect = lambda url,timeout: download(url,timeout,"https://example.org")
-    refused("oneclickDownload", lambda: main(fresh))
+    assert fetch_oneclick() == fixture
     urllib.request.urlopen.side_effect = download
     fixture += b"# modified"
     refused("oneclickIntegrity", lambda: main(fresh))

@@ -26,11 +26,18 @@ export async function request<T>(body: string | File, signal: AbortSignal, uploa
   });
   const result = await response.json();
   // A successful reply can itself carry an error, such as a forwarded RPC result. Only HTTP failures throw.
-  if (!response.ok) throw result?.error;
+  if (!response.ok) throw result;
   return result;
 }
 
 export function errorCode(error: unknown): ErrorCode {
   if (error instanceof DOMException && error.name === 'TimeoutError') return 'timeout';
-  return isErrorCode(error) ? error : 'network';
+  const code = error && typeof error === 'object' && 'error' in error ? error.error : error;
+  return isErrorCode(code) ? code : 'network';
+}
+
+export function errorDetail(error: unknown): string | undefined {
+  return error && typeof error === 'object' && 'detail' in error && typeof error.detail === 'string'
+    ? error.detail
+    : undefined;
 }

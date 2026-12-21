@@ -17,7 +17,6 @@ interface Props {
   close(): void;
 }
 
-// The server's DeepSeek account with its balance, then the host's own Models settings run against the server's DSH.
 export function ModelsDialog({ server, close }: Props) {
   const [view, setView] = React.useState<'list' | 'signOut'>('list');
   const [polling, setPolling] = React.useState(false);

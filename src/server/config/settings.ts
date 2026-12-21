@@ -3,7 +3,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { name, type Elevation, type InstallOptions, type Server, type SshLogin } from '../../shared';
 import type { Credentials } from '../context';
 import { check, ServerError } from '../errors';
-import { checkLogin, isFingerprint, sshAddress } from './ssh';
 
 export interface DshAccess {
   user: InstallOptions['user'];
@@ -20,24 +19,10 @@ interface Settings {
   servers: SavedServer[];
 }
 
-function usable(server: SavedServer) {
-  try {
-    checkLogin(server.login);
-    return (
-      typeof server.id === 'string' &&
-      isFingerprint(server.fingerprint) &&
-      sshAddress(server.address).address === server.address
-    );
-  } catch {
-    return false;
-  }
-}
-
 function decode(value: unknown): Settings {
   const data = value as Settings;
   check(data && typeof data.id === 'string' && Array.isArray(data.servers), 'storage');
-  // Drop an unusable entry instead of losing every other saved server.
-  return { id: data.id, servers: data.servers.filter(usable) };
+  return { id: data.id, servers: data.servers };
 }
 
 export async function openSettings(credentials: Credentials, directory: string) {
